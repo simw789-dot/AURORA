@@ -263,7 +263,9 @@ class MainActivity : Activity() {
         executor.execute {
             fun respond(message: String) = reply(message, conversationId)
             store.queueResearch(value)
-            val webContext = if (hasValidatedInternet()) searchWeb(value) else ""
+            val webContext = if (hasValidatedInternet()) {
+                try { searchWeb(value) } catch (_: Exception) { "" }
+            } else ""
             val local = store.findKnowledge(value)
             if (webContext.isBlank() && !hasValidatedInternet() && local.isBlank()) {
                 respond("لا يوجد اتصال إنترنت، ولا توجد معرفة محلية مرتبطة بسؤالك. لم أتمكن من البحث الآن، لذلك لن أخمّن.")
@@ -273,7 +275,9 @@ class MainActivity : Activity() {
             val model = modelManager.modelFile()
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
             if (!modelAvailable || (!modelVerified && !modelManager.verifyModelFile())) {
-                if (local.isNotBlank()) {
+                if (webContext.isNotBlank()) {
+                    respond("بحثت في الويب، لكن النموذج المحلي غير متوفر لصياغة جواب موحّد. هذه النتائج والمصادر التي وجدتها:\n\n$webContext")
+                } else if (local.isNotBlank()) {
                     respond("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\n\n$local")
                 } else {
                     respond("ملف Qwen غير متوفر أو لم يجتز التحقق من SHA-256. افتح قسم «النموذج» للتحقق أو إعادة التنزيل. لم أستخدم الإنترنت ولم أخمّن.")
@@ -299,9 +303,14 @@ class MainActivity : Activity() {
                         append(local.take(6000))
                         append("\n\n")
                     }
+                    if (webContext.isNotBlank()) {
+                        append("نتائج بحث ويب حديثة؛ استخدمها للإجابة عن السؤال، واذكر المصادر ولا تخترع ما لا تدعمه:\n")
+                        append(webContext.take(6500))
+                        append("\n\n")
+                    }
                     append("سياق المحادثة السابقة والحالية:\n")
                     append(history.takeLast(7000))
-                    append("\n\nأجب عن آخر سؤال مباشرة. استخدم الذاكرة المحلية عند صلتها بالسؤال، وميّز بين ما ورد في المصادر وما تستنتجه. إذا لم تتوفر معلومة كافية فقل ذلك بوضوح. لا تدّعِ البحث في الإنترنت.")
+                    append("\n\nأجب عن آخر سؤال مباشرة وباختصار مفيد، ونفّذ المطلوب المحدد دون الخروج عنه. أعطِ النتيجة أولاً ثم شرحاً قصيراً عند الحاجة. اعتمد على نتائج الويب والذاكرة فقط عندما تدعم الإجابة، واذكر الروابط. إذا لم تتوفر معلومة كافية فقل ذلك بوضوح. لا تعرض التفكير الداخلي أو وسومه مثل <think>.")
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
                 val answer = cleanModelOutput(nativeLlama.generate(promptContext, 192))
@@ -339,9 +348,9 @@ class MainActivity : Activity() {
             val snippet = element.selectFirst(".result__snippet")?.text().orEmpty().trim()
             if (title.isBlank() || url.isBlank()) return@mapNotNull null
             store.savePage(title, url, snippet)
-            "العنوان: $title\\nالمصدر: $url\\nالمقتطف: $snippet"
+            "العنوان: $title\nالمصدر: $url\nالمقتطف: $snippet"
         }
-        return results.joinToString("\\n\\n")
+        return results.joinToString("\n\n")
     }
 
     private fun newChat() {
