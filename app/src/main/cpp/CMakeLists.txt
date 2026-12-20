@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(aurora_llama LANGUAGES C CXX)
 
+# Optimize CPU inference even in the distributable debug APK.
+if(ANDROID)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "AURORA native build type" FORCE)
+endif()
+
 include(FetchContent)
 
 # Pin the upstream runtime to a tagged release for reproducible Android builds.
