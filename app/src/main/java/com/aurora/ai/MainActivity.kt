@@ -269,21 +269,26 @@ class MainActivity : Activity() {
             val online = hasValidatedInternet()
             if (online) store.queueResearch(value)
             val webContext = if (online) {
-                try { searchWeb(value) } catch (e: Exception) {
-                    "تعذر الوصول إلى خدمة البحث: " + (e.message ?: "خطأ اتصال")
-                }
-            } else "لا يوجد اتصال إنترنت متحقق؛ سأعتمد على النموذج المحلي والذاكرة المحفوظة فقط."
+                try { searchWeb(value) } catch (_: Exception) { "" }
+            } else ""
+            val searchFailed = online && webContext.startsWith("لم أتمكن من استخراج نتائج البحث")
             val local = store.findKnowledge(value)
 
             val model = modelManager.modelFile()
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
             if (!modelAvailable || (!modelVerified && !modelManager.verifyModelFile())) {
-                if (webContext.isNotBlank()) {
-                    respond("بحثت في الويب، لكن النموذج المحلي غير متوفر لصياغة جواب موحّد. هذه النتائج والمصادر التي وجدتها:\n\n$webContext")
+                if (webContext.isNotBlank() && !searchFailed) {
+                    respond("وجدت هذه النتائج، لكن النموذج المحلي غير متوفر لصياغة جواب موحّد:\n\n$webContext")
                 } else if (local.isNotBlank()) {
                     respond("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\n\n$local")
                 } else {
-                    respond("ملف Qwen غير متوفر أو لم يجتز التحقق من SHA-256. افتح قسم «النموذج» للتحقق أو إعادة التنزيل. لم أستخدم الإنترنت ولم أخمّن.")
+                    val reason = if (modelManager.isDownloadInProgress()) {
+                        "ما زال تنزيل Qwen جارياً. انتظر اكتماله ثم أعد السؤال."
+                    } else {
+                        "ملف Qwen غير متوفر أو لم يجتز التحقق من SHA-256. افتح قسم «النموذج» للتحقق أو إعادة التنزيل."
+                    }
+                    val searchNote = if (searchFailed) "\\nتعذر البحث عبر الإنترنت حالياً." else if (!online) "\\nلا يوجد اتصال إنترنت متحقق." else ""
+                    respond(reason + searchNote + "\\nلم أخمّن.")
                 }
                 return@execute
             }
@@ -303,20 +308,24 @@ class MainActivity : Activity() {
                 val promptContext = buildString {
                     if (local.isNotBlank()) {
                         append("مقتطفات من الذاكرة المحلية المحفوظة (مصادرها مذكورة داخل النص):\n")
-                        append(local.take(6000))
+                        append(local.take(2500))
                         append("\n\n")
                     }
-                    if (webContext.isNotBlank()) {
-                        append("نتائج بحث ويب حديثة؛ استخدمها للإجابة عن السؤال، واذكر المصادر ولا تخترع ما لا تدعمه:\n")
-                        append(webContext.take(6500))
-                        append("\n\n")
+                    if (webContext.isNotBlank() && !searchFailed) {
+                        append("نتائج بحث ويب حديثة؛ استخدمها للإجابة عن السؤال، واذكر المصادر ولا تخترع ما لا تدعمه:\\n")
+                        append(webContext.take(3000))
+                        append("\\n\\n")
+                    } else if (!online) {
+                        append("لا يوجد اتصال إنترنت؛ أجب من معرفتك الداخلية والذاكرة المحلية فقط، وصرّح بحدود معرفتك.\\n\\n")
+                    } else if (searchFailed) {
+                        append("تعذر البحث عبر الإنترنت؛ لا تدّعِ أنك بحثت ولا تخترع مصادر.\\n\\n")
                     }
-                    append("سياق المحادثة السابقة والحالية:\n")
-                    append(history.takeLast(7000))
-                    append("\n\nأجب عن آخر سؤال مباشرة وباختصار مفيد، ونفّذ المطلوب المحدد دون الخروج عنه. أعطِ النتيجة أولاً ثم شرحاً قصيراً عند الحاجة. اعتمد على نتائج الويب والذاكرة فقط عندما تدعم الإجابة، واذكر الروابط. إذا لم تتوفر معلومة كافية فقل ذلك بوضوح. لا تعرض التفكير الداخلي أو وسومه مثل <think>.")
+                    append("سياق المحادثة السابقة والحالية:\\n")
+                    append(history.takeLast(2500))
+                    append("\\n\\nأجب عن آخر سؤال مباشرة، ونفّذ المطلوب المحدد دون الخروج عنه. ابدأ بالنتيجة المطلوبة، ثم أضف توضيحاً قصيراً فقط عند الحاجة. إذا طُلب منك إنشاء شيء فأعطِ الشيء نفسه لا وصفاً عاماً له. إذا لم تعرف فقل ذلك بوضوح. لا تعرض التفكير الداخلي أو وسومه مثل <think>.")
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
-                val answer = cleanModelOutput(nativeLlama.generate(promptContext, 192))
+                val answer = cleanModelOutput(nativeLlama.generate(promptContext, 160))
                 respond(if (answer.isBlank()) {
                     if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
                     else if (webContext.isNotBlank()) "لم ينتج النموذج إجابة مركبة. هذه نتائج البحث المتاحة:\n\n$webContext" else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
@@ -582,13 +591,23 @@ class MainActivity : Activity() {
 
     private fun modelDialog() {
         val file = modelManager.modelFile()
-        val state = if (file.exists()) "الملف موجود: " + file.length() / 1_000_000 + " MB" else "لم يتم تنزيل النموذج. الحجم المتوقع نحو 414 MB."
+        val state = when {
+            modelManager.isDownloadInProgress() -> "التنزيل جارٍ: " + modelManager.checkDownload()
+            file.exists() && modelManager.verifyModelFile() -> "الملف موجود وسليم: " + file.length() / 1_000_000 + " MB"
+            file.exists() -> "يوجد ملف جزئي أو غير متحقق: " + file.length() / 1_000_000 + " MB"
+            else -> "لم يتم تنزيل النموذج. الحجم المتوقع نحو 414 MB."
+        }
         val dialog = AlertDialog.Builder(this).setTitle("العقل المحلي")
             .setMessage("Qwen3-0.6B • Q3_K_M\n\n$state\n\nالتنزيل والتحقق متاحان، ومحرك llama.cpp مدمج عبر NDK/JNI. سيُحمّل Qwen تلقائياً عند أول سؤال محلي بعد التحقق من سلامة الملف. التوليد يعمل على المعالج وقد يستغرق وقتاً.")
             .setNegativeButton("إغلاق", null).setNeutralButton("التحقق", null)
-            .setPositiveButton(if (file.exists()) "إعادة التنزيل" else "تنزيل النموذج", null).create()
+            .setPositiveButton(if (modelManager.isDownloadInProgress()) "متابعة التنزيل" else if (file.exists()) "إعادة التنزيل" else "تنزيل النموذج", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (modelManager.isDownloadInProgress()) {
+                    reply("التنزيل جارٍ بالفعل: " + modelManager.checkDownload())
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
                 if (modelManager.verifyModelFile()) {
                     modelVerified = true
                     reply("النموذج موجود وسليم بالفعل؛ لن أكرر تنزيله.")
