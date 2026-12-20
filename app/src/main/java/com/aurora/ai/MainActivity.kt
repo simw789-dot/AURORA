@@ -181,7 +181,7 @@ class MainActivity : Activity() {
             val local = store.findKnowledge(value)
             if (needsWebSearch(value)) {
                 if (hasValidatedInternet()) {
-                    runSearch(value, userAlreadyAdded = true)
+                    runOnUiThread { runSearch(value, userAlreadyAdded = true) }
                 } else if (local.isNotBlank()) {
                     reply("لا يوجد اتصال إنترنت صالح، لذلك لم أبحث في الويب. هذه معلومات عثرت عليها في ذاكرتي المحلية فقط:\n\n$local")
                 } else {
