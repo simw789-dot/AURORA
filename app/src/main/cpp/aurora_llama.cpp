@@ -40,8 +40,10 @@ Java_com_aurora_ai_NativeLlama_loadModel(JNIEnv * env, jobject, jstring path) {
     llama_context_params ctx_params = llama_context_default_params();
     // Conservative memory footprint for entry-level Android phones.
     ctx_params.n_ctx = 2048;
-    ctx_params.n_batch = 256;
-    ctx_params.n_ubatch = 128;
+    // llama_process() re-evaluates the full sequence, so the batch must hold
+    // the bounded prompt plus generated tokens.
+    ctx_params.n_batch = 2048;
+    ctx_params.n_ubatch = 512;
     g_ctx = llama_init_from_model(g_model, ctx_params);
     if (!g_ctx) {
         LOGE("llama_init_from_model failed");
