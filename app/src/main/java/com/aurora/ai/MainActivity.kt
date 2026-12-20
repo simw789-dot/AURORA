@@ -223,9 +223,14 @@ class MainActivity : Activity() {
         ) else history.forEach { (role, body) -> addBubble(body, role == "user") }
     }
 
-    private fun reply(message: String) {
-        store.addMessage("assistant", message, currentConversationId)
-        runOnUiThread { addBubble(message, false); status.text = "جاهز • محفوظ محلياً" }
+    private fun reply(message: String, conversationId: Long = currentConversationId) {
+        store.addMessage("assistant", message, conversationId)
+        runOnUiThread {
+            if (currentConversationId == conversationId) {
+                addBubble(message, false)
+                status.text = "جاهز • محفوظ محلياً"
+            }
+        }
     }
 
     private fun hasValidatedInternet(): Boolean {
@@ -253,15 +258,17 @@ class MainActivity : Activity() {
         store.updateConversationTitleIfDefault(currentConversationId, value)
         addBubble(value, true)
         status.text = "أفحص المعرفة المحلية أولاً..."
+        val conversationId = currentConversationId
         executor.execute {
+            fun respond(message: String) = respond(message, conversationId)
             val local = store.findKnowledge(value)
             if (needsWebSearch(value)) {
                 if (hasValidatedInternet()) {
-                    runOnUiThread { runSearch(value, userAlreadyAdded = true) }
+                    runOnUiThread { runSearch(value, userAlreadyAdded = true, conversationId = conversationId) }
                 } else if (local.isNotBlank()) {
-                    reply("لا يوجد اتصال إنترنت صالح، لذلك لم أبحث في الويب. هذه معلومات عثرت عليها في ذاكرتي المحلية فقط:\n\n$local")
+                    respond("لا يوجد اتصال إنترنت صالح، لذلك لم أبحث في الويب. هذه معلومات عثرت عليها في ذاكرتي المحلية فقط:\n\n$local")
                 } else {
-                    reply("لا يوجد اتصال إنترنت، ولا أملك معلومات محلية محفوظة كافية لهذا السؤال. لن أخمّن أو أدّعي أنني بحثت.")
+                    respond("لا يوجد اتصال إنترنت، ولا أملك معلومات محلية محفوظة كافية لهذا السؤال. لن أخمّن أو أدّعي أنني بحثت.")
                 }
                 return@execute
             }
@@ -270,9 +277,9 @@ class MainActivity : Activity() {
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
             if (!modelAvailable || (!modelVerified && !modelManager.verifyModelFile())) {
                 if (local.isNotBlank()) {
-                    reply("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\n\n$local")
+                    respond("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\n\n$local")
                 } else {
-                    reply("ملف Qwen غير متوفر أو لم يجتز التحقق من SHA-256. افتح قسم «النموذج» للتحقق أو إعادة التنزيل. لم أستخدم الإنترنت ولم أخمّن.")
+                    respond("ملف Qwen غير متوفر أو لم يجتز التحقق من SHA-256. افتح قسم «النموذج» للتحقق أو إعادة التنزيل. لم أستخدم الإنترنت ولم أخمّن.")
                 }
                 return@execute
             }
@@ -301,14 +308,14 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
                 val answer = nativeLlama.generate(promptContext, 320)
-                reply(if (answer.isBlank()) {
+                respond(if (answer.isBlank()) {
                     if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
                     else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
                 } else answer)
             } catch (e: Exception) {
                 nativeModelLoaded = false
                 val fallback = if (local.isNotBlank()) "\n\nالمعرفة المحلية المتاحة:\n$local" else ""
-                reply("تعذر تشغيل النموذج المحلي: " + (e.message ?: "خطأ غير معروف") +
+                respond("تعذر تشغيل النموذج المحلي: " + (e.message ?: "خطأ غير معروف") +
                     "\nتحقق من مساحة الذاكرة وملف النموذج." + fallback)
             }
         }
@@ -406,14 +413,18 @@ class MainActivity : Activity() {
             .setPositiveButton("بحث") { _, _ -> runSearch(input.text.toString().trim()) }.show()
     }
 
-    private fun runSearch(query: String, userAlreadyAdded: Boolean = false) {
+    private fun runSearch(
+        query: String,
+        userAlreadyAdded: Boolean = false,
+        conversationId: Long = currentConversationId
+    ) {
         if (query.isBlank()) return
         if (!userAlreadyAdded) {
-            store.addMessage("user", "بحث: $query", currentConversationId)
-            store.updateConversationTitleIfDefault(currentConversationId, query)
-            addBubble("أبحث عن: $query", true)
+            store.addMessage("user", "بحث: $query", conversationId)
+            store.updateConversationTitleIfDefault(conversationId, query)
+            if (currentConversationId == conversationId) addBubble("أبحث عن: $query", true)
         }
-        status.text = "جارٍ البحث..."
+        if (currentConversationId == conversationId) status.text = "جارٍ البحث..."
         executor.execute {
             try {
                 val address = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
@@ -424,8 +435,8 @@ class MainActivity : Activity() {
                     link.text() + "\n" + link.absUrl("href") + "\n" + snippet
                 }
                 reply(if (results.isEmpty()) "لم تظهر نتائج. جرّب كلمات مختلفة."
-                    else "نتائج البحث؛ تحقق من المصادر قبل الاعتماد عليها:\n\n" + results.joinToString("\n\n"))
-            } catch (e: Exception) { reply("تعذر إكمال البحث: " + (e.message ?: "خطأ اتصال")) }
+                    else "نتائج البحث؛ تحقق من المصادر قبل الاعتماد عليها:\n\n" + results.joinToString("\n\n"), conversationId)
+            } catch (e: Exception) { reply("تعذر إكمال البحث: " + (e.message ?: "خطأ اتصال"), conversationId) }
         }
     }
 
