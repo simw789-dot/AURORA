@@ -10,9 +10,9 @@ AURORA integrates the upstream [llama.cpp](https://github.com/ggml-org/llama.cpp
 - CPU inference only; no GPU offload is enabled.
 - Native generation runs on AURORA's background executor.
 
-The first integration provides single-prompt inference. Conversation-history packing, streaming token callbacks, cancellation, memory-pressure adaptation, and on-device performance tests remain follow-up work. A successful APK build proves native compilation and packaging, not runtime inference on a physical phone.
+The JNI call now packs recent conversation turns and relevant local-memory excerpts into the prompt. Because this pinned llama.cpp API exposes `llama_process()` without KV-cache retention, generation re-evaluates the bounded full sequence after each token; this is correct but slower than a KV-cache decode path. Streaming token callbacks, cancellation, memory-pressure adaptation, and on-device performance tests remain follow-up work. A successful APK build proves native compilation and packaging, not runtime inference on a physical phone.
 
 
 ## حالة التنفيذ الحالية
 
-تم توصيل مسار التحميل والتوليد الأولي عبر JNI في فرع التطوير. لم يُثبت نجاح البناء الأصلي أو صحة الاستدلال على جهاز فعلي بعد؛ يجب انتظار GitHub Actions ثم تجربة ملف GGUF على هاتف ARM64. الواجهة الحالية تنتظر اكتمال التوليد قبل عرض الرد، وسيأتي البث التدريجي والإلغاء وإدارة سجل المحادثة في مراحل لاحقة.
+تم بناء مكتبات llama.cpp الأصلية وتغليفها في APK عبر NDK/CMake على arm64-v8a. جرى تصحيح إعادة تمرير كامل تسلسل الرموز في كل خطوة توليد لأن llama_process لا يحتفظ بذاكرة KV. أضيف تمرير سجل المحادثة الحديث ومقتطفات الذاكرة المحلية إلى النموذج، والتحقق من SHA-256 قبل التحميل. لم يُثبت الاستدلال على هاتف فعلي بعد؛ يلزم اختبار APK على جهاز ARM64. البث التدريجي والإلغاء واختبارات الأداء الفعلية ما زالت مراحل لاحقة.
