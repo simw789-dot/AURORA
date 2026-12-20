@@ -258,7 +258,7 @@ class MainActivity : Activity() {
         store.addMessage("user", value, currentConversationId)
         store.updateConversationTitleIfDefault(currentConversationId, value)
         addBubble(value, true)
-        status.text = "أفحص المعرفة المحلية أولاً..."
+        status.text = "أبحث في الويب وأراجع الذاكرة..."
         val conversationId = currentConversationId
         executor.execute {
             fun respond(message: String) = reply(message, conversationId)
@@ -461,7 +461,7 @@ class MainActivity : Activity() {
             try {
                 val results = if (hasValidatedInternet()) searchWeb(query) else ""
                 reply(if (results.isBlank()) "لا يوجد اتصال إنترنت أو لم تظهر نتائج. جرّب لاحقاً."
-                    else "نتائج البحث المحفوظة في الذاكرة المحلية:\\n\\n$results", conversationId)
+                    else "نتائج البحث المحفوظة في الذاكرة المحلية:\n\n$results", conversationId)
             } catch (e: Exception) {
                 reply("تعذر إكمال البحث: " + (e.message ?: "خطأ اتصال"), conversationId)
             }
@@ -498,7 +498,7 @@ class MainActivity : Activity() {
         val file = modelManager.modelFile()
         val modelState = if (file.exists()) "موجود (" + file.length() / 1_000_000 + " MB)" else "غير منزّل"
         AlertDialog.Builder(this).setTitle("ذاكرة AURORA")
-            .setMessage("الرسائل: $messages\nصفحات المعرفة: $knowledge\nملف النموذج: $modelState\n\nالمعرفة تُحفظ وتُسترجع من قاعدة محلية؛ هذا لا يغيّر أوزان النموذج ولا يعني تدريباً ذاتياً.")
+            .setMessage("الرسائل: $messages\nصفحات المعرفة: $knowledge\nملف النموذج: $modelState\n\nالتطوير الهادئ: يبحث دورياً في الأسئلة التي طرحتها ويحفظ مقتطفات مفيدة، مرة يومياً عند الشحن وعلى Wi-Fi غير محدود والبطارية بحالة جيدة. لا يغيّر أوزان النموذج ولا يجمع بيانات عشوائية.")
             .setPositiveButton("حسناً", null)
             .setNeutralButton("البحث في الذاكرة") { _, _ -> memorySearchDialog() }.show()
     }
