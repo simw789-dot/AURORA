@@ -153,24 +153,38 @@ class MainActivity : Activity() {
         val baseRight = dp(14)
         val baseBottom = dp(8)
         root.setOnApplyWindowInsetsListener { view, insets ->
-            val bars: android.graphics.Insets
+            val left: Int
+            val top: Int
+            val right: Int
+            val bottom: Int
             val imeBottom: Int
             if (Build.VERSION.SDK_INT >= 30) {
-                bars = insets.getInsets(WindowInsets.Type.systemBars())
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                left = bars.left
+                top = bars.top
+                right = bars.right
+                bottom = bars.bottom
                 imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
             } else {
                 @Suppress("DEPRECATION")
-                val legacy = insets.systemWindowInsetLeft to insets.systemWindowInsetTop
+                val legacyLeft = insets.systemWindowInsetLeft
                 @Suppress("DEPRECATION")
-                val bottom = insets.systemWindowInsetBottom
-                bars = android.graphics.Insets.of(legacy.first, legacy.second, insets.systemWindowInsetRight, bottom)
+                val legacyTop = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                val legacyRight = insets.systemWindowInsetRight
+                @Suppress("DEPRECATION")
+                val legacyBottom = insets.systemWindowInsetBottom
+                left = legacyLeft
+                top = legacyTop
+                right = legacyRight
+                bottom = legacyBottom
                 imeBottom = 0
             }
             view.setPadding(
-                baseLeft + bars.left,
-                baseTop + bars.top,
-                baseRight + bars.right,
-                baseBottom + maxOf(bars.bottom, imeBottom)
+                baseLeft + left,
+                baseTop + top,
+                baseRight + right,
+                baseBottom + maxOf(bottom, imeBottom)
             )
             insets
         }
