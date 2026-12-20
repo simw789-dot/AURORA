@@ -53,12 +53,23 @@ Java_com_aurora_ai_NativeLlama_loadModel(JNIEnv * env, jobject, jstring path) {
     return g_vocab ? JNI_TRUE : JNI_FALSE;
 }
 
+static bool process_full_sequence(llama_context * ctx, llama_batch_ext * batch,
+                                   const std::vector<llama_token> & tokens) {
+    llama_batch_ext_clear(batch);
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
+        if (idx < 0) return false;
+        const llama_pos pos = static_cast<llama_pos>(i);
+        if (!llama_batch_ext_set_pos(batch, idx, &pos)) return false;
+        if (!llama_batch_ext_set_output_logits(batch, idx, i + 1 == tokens.size())) return false;
+    }
+    return llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, jint max_tokens) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_model || !g_ctx || !g_vocab) {
-        return env->NewStringUTF("النموذج المحلي غير محمّل.");
-    }
+    if (!g_model || !g_ctx || !g_vocab) return env->NewStringUTF("النموذج المحلي غير محمّل.");
 
     const char * raw = env->GetStringUTFChars(input, nullptr);
     if (!raw) return env->NewStringUTF("");
@@ -66,62 +77,59 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
     env->ReleaseStringUTFChars(input, raw);
 
     const std::string prompt =
-        "<|im_start|>system\nأنت AURORA، مساعد مفيد ودقيق. أجب بلغة المستخدم. "
-        "إذا لم تعرف، صرّح بذلك ولا تخترع معلومات. لا تستخدم الإنترنت؛ أنت تعمل محلياً. /no_think<|im_end|>\n"
-        "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant\n";
+        "<|im_start|>system\\nأنت AURORA، مساعد مفيد ودقيق. أجب بلغة المستخدم. "
+        "استفد من سياق المحادثة والذاكرة المحلية المرفقين في رسالة المستخدم. "
+        "إذا لم تعرف، صرّح بذلك ولا تخترع معلومات. لا تستخدم الإنترنت؛ أنت تعمل محلياً. /no_think<|im_end|>\\n"
+        "<|im_start|>user\\n" + user + "<|im_end|>\\n<|im_start|>assistant\\n";
 
     llama_memory_clear(llama_get_memory(g_ctx), true);
-    int32_t needed = -llama_tokenize(g_vocab, prompt.c_str(), (int32_t) prompt.size(), nullptr, 0, true, true);
-    if (needed <= 0 || needed > 1800) return env->NewStringUTF("السؤال طويل جداً بالنسبة إلى مساحة السياق الحالية.");
-    std::vector<llama_token> tokens((size_t) needed);
-    int32_t count = llama_tokenize(g_vocab, prompt.c_str(), (int32_t) prompt.size(), tokens.data(), needed, true, true);
+    const int32_t needed = -llama_tokenize(g_vocab, prompt.c_str(),
+        static_cast<int32_t>(prompt.size()), nullptr, 0, true, true);
+    if (needed <= 0 || needed > 1700)
+        return env->NewStringUTF("السياق طويل جداً بالنسبة إلى مساحة النموذج الحالية. اختصر المحادثة أو السؤال.");
+
+    std::vector<llama_token> tokens(static_cast<size_t>(needed));
+    const int32_t count = llama_tokenize(g_vocab, prompt.c_str(),
+        static_cast<int32_t>(prompt.size()), tokens.data(), needed, true, true);
     if (count <= 0) return env->NewStringUTF("تعذر تحويل السؤال إلى رموز للنموذج.");
+    tokens.resize(static_cast<size_t>(count));
 
     llama_batch_ext * batch = llama_batch_ext_init(g_ctx);
     if (!batch) return env->NewStringUTF("تعذر إنشاء دفعة الاستدلال.");
-    int32_t position = 0;
-    int32_t result = 0;
-    for (int32_t i = 0; i < count; ++i) {
-        int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[(size_t)i]);
-        if (idx < 0) { result = -1; break; }
-        llama_pos pos = position++;
-        llama_batch_ext_set_pos(batch, idx, &pos);
-        llama_batch_ext_set_output_logits(batch, idx, i == count - 1);
-    }
-    if (result == 0) result = llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
-    llama_batch_ext_clear(batch);
-    if (result != 0) {
+    if (!process_full_sequence(g_ctx, batch, tokens)) {
         llama_batch_ext_free(batch);
-        return env->NewStringUTF("فشلت معالجة السؤال داخل النموذج.");
+        return env->NewStringUTF("فشلت معالجة سياق السؤال داخل النموذج.");
     }
 
     llama_sampler_chain_params sampler_params = llama_sampler_chain_default_params();
     llama_sampler * sampler = llama_sampler_chain_init(sampler_params);
+    if (!sampler) {
+        llama_batch_ext_free(batch);
+        return env->NewStringUTF("تعذر تهيئة مولّد الرموز.");
+    }
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.9f, 1));
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string output;
-    const int32_t limit = std::max(1, std::min((int32_t) max_tokens, 512));
+    const int32_t limit = std::max(1, std::min(static_cast<int32_t>(max_tokens), 320));
     char piece[256];
-    for (int32_t i = 0; i < limit && position < (int32_t) llama_n_ctx(g_ctx); ++i) {
-        llama_token token = llama_sampler_sample(sampler, g_ctx, -1);
+    for (int32_t i = 0; i < limit; ++i) {
+        const llama_token token = llama_sampler_sample(sampler, g_ctx, -1);
         if (llama_vocab_is_eog(g_vocab, token)) break;
         llama_sampler_accept(sampler, token);
-        int32_t n = llama_token_to_piece(g_vocab, token, piece, sizeof(piece), 0, false);
-        if (n > 0) output.append(piece, (size_t)n);
-
-        int32_t idx = llama_batch_ext_add_token(batch, 0, token);
-        if (idx < 0) break;
-        llama_pos pos = position++;
-        llama_batch_ext_set_pos(batch, idx, &pos);
-        llama_batch_ext_set_output_logits(batch, idx, true);
-        result = llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
-        llama_batch_ext_clear(batch);
-        if (result != 0) break;
+        const int32_t n = llama_token_to_piece(g_vocab, token, piece, sizeof(piece), 0, false);
+        if (n > 0) output.append(piece, static_cast<size_t>(n));
+        tokens.push_back(token);
+        if (tokens.size() >= 2048) break;
+        // llama_process() does not retain a KV cache: re-evaluate the full
+        // bounded sequence so each generated token conditions on prior tokens.
+        if (!process_full_sequence(g_ctx, batch, tokens)) {
+            LOGE("llama_process failed during token generation");
+            break;
+        }
     }
-
     llama_sampler_free(sampler);
     llama_batch_ext_free(batch);
     return env->NewStringUTF(output.c_str());
