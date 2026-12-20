@@ -485,6 +485,8 @@ class MainActivity : Activity() {
             .setPositiveButton(if (file.exists()) "إعادة التنزيل" else "تنزيل النموذج", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (nativeModelLoaded) { nativeLlama.release(); nativeModelLoaded = false }
+                modelVerified = false
                 if (file.exists()) file.delete()
                 val id = modelManager.startDownload()
                 reply("بدأ تنزيل النموذج المحلي. رقم المهمة: $id. تابع التقدم من إشعارات Android.")
