@@ -17,6 +17,7 @@ object ResearchScheduler {
             .setRequiredNetworkType(NetworkType.UNMETERED)
             .setRequiresCharging(true)
             .setRequiresBatteryNotLow(true)
+            .setRequiresDeviceIdle(true)
             .build()
         val request = PeriodicWorkRequestBuilder<ResearchWorker>(24, TimeUnit.HOURS)
             .setConstraints(constraints)
