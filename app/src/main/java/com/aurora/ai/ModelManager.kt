@@ -27,6 +27,21 @@ class ModelManager(private val context: Context) {
     }
 
     fun startDownload(): Long {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previousId = prefs.getLong(KEY_DOWNLOAD, -1L)
+        if (previousId != -1L) {
+            val previous = manager.query(DownloadManager.Query().setFilterById(previousId))
+            previous.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED) return previousId
+                    if (status == DownloadManager.STATUS_SUCCESSFUL && verifyModelFile()) return previousId
+                }
+            }
+            manager.remove(previousId)
+        }
+        val existingFile = modelFile()
+        if (existingFile.exists()) existingFile.delete()
         val request = DownloadManager.Request(Uri.parse(MODEL_URL))
             .setTitle("AURORA: تنزيل العقل المحلي")
             .setDescription("Qwen3-0.6B Q3_K_M • 414 MB")
@@ -36,7 +51,7 @@ class ModelManager(private val context: Context) {
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(context, null, "models/$MODEL_FILE")
         val id = manager.enqueue(request)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_DOWNLOAD, id).apply()
+        prefs.edit().putLong(KEY_DOWNLOAD, id).apply()
         return id
     }
 
