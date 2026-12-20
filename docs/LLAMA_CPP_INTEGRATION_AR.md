@@ -11,3 +11,8 @@ AURORA integrates the upstream [llama.cpp](https://github.com/ggml-org/llama.cpp
 - Native generation runs on AURORA's background executor.
 
 The first integration provides single-prompt inference. Conversation-history packing, streaming token callbacks, cancellation, memory-pressure adaptation, and on-device performance tests remain follow-up work. A successful APK build proves native compilation and packaging, not runtime inference on a physical phone.
+
+
+## حالة التنفيذ الحالية
+
+تم توصيل مسار التحميل والتوليد الأولي عبر JNI في فرع التطوير. لم يُثبت نجاح البناء الأصلي أو صحة الاستدلال على جهاز فعلي بعد؛ يجب انتظار GitHub Actions ثم تجربة ملف GGUF على هاتف ARM64. الواجهة الحالية تنتظر اكتمال التوليد قبل عرض الرد، وسيأتي البث التدريجي والإلغاء وإدارة سجل المحادثة في مراحل لاحقة.
