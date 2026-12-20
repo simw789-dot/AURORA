@@ -473,7 +473,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        executor.execute { if (nativeModelLoaded) NativeLlama.release() }
         executor.shutdown()
-        if (nativeModelLoaded) NativeLlama.release()
     }
 }
