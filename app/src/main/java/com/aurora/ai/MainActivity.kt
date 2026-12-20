@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var modelManager: ModelManager
     private var nativeModelLoaded = false
+    private var modelVerified = false
     private val nativeLlama = NativeLlama()
     private lateinit var chatList: LinearLayout
     private lateinit var scroll: ScrollView
