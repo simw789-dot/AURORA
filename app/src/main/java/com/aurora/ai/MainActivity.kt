@@ -185,14 +185,58 @@ class MainActivity : Activity() {
         }
         val labels = items.map { it.title }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("محادثات AURORA")
-            .setItems(labels) { _, which ->
-                currentConversationId = items[which].id
-                renderHistory()
-                status.text = "تم فتح المحادثة • محفوظة محلياً"
-            }
+            .setTitle("محادثات AURORA • ${items.size}")
+            .setItems(labels) { _, which -> showConversationActions(items[which]) }
             .setNeutralButton("＋ محادثة جديدة") { _, _ -> newChat() }
             .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showConversationActions(conversation: Conversation) {
+        val actions = arrayOf("فتح المحادثة", "إعادة تسمية", "حذف المحادثة")
+        AlertDialog.Builder(this)
+            .setTitle(conversation.title)
+            .setItems(actions) { _, choice ->
+                when (choice) {
+                    0 -> {
+                        currentConversationId = conversation.id
+                        renderHistory()
+                        status.text = "تم فتح المحادثة • محفوظة محلياً"
+                    }
+                    1 -> renameConversationDialog(conversation)
+                    2 -> AlertDialog.Builder(this)
+                        .setTitle("حذف المحادثة؟")
+                        .setMessage("سيتم حذف رسائل هذه المحادثة نهائياً من الجهاز.")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف") { _, _ ->
+                            store.deleteConversation(conversation.id)
+                            if (currentConversationId == conversation.id) {
+                                currentConversationId = store.createConversation()
+                                renderHistory()
+                            }
+                            status.text = "تم حذف المحادثة"
+                        }.show()
+                }
+            }
+            .setNegativeButton("رجوع") { _, _ -> showConversationsDialog() }
+            .show()
+    }
+
+    private fun renameConversationDialog(conversation: Conversation) {
+        val input = EditText(this).apply {
+            setText(conversation.title)
+            setSelection(text.length)
+            hint = "اسم المحادثة"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("إعادة تسمية المحادثة")
+            .setView(input)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.renameConversation(conversation.id, input.text.toString())
+                status.text = "تم تحديث اسم المحادثة"
+                showConversationsDialog()
+            }
             .show()
     }
 
