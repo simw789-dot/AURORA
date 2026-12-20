@@ -77,10 +77,10 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
     env->ReleaseStringUTFChars(input, raw);
 
     const std::string prompt =
-        "<|im_start|>system\\nأنت AURORA، مساعد مفيد ودقيق. أجب بلغة المستخدم. "
+        "<|im_start|>system\nأنت AURORA، مساعد مفيد ودقيق. أجب بلغة المستخدم. "
         "استفد من سياق المحادثة والذاكرة المحلية المرفقين في رسالة المستخدم. "
-        "إذا لم تعرف، صرّح بذلك ولا تخترع معلومات. لا تستخدم الإنترنت؛ أنت تعمل محلياً. /no_think<|im_end|>\\n"
-        "<|im_start|>user\\n" + user + "<|im_end|>\\n<|im_start|>assistant\\n";
+        "إذا لم تعرف، صرّح بذلك ولا تخترع معلومات. لا تستخدم الإنترنت؛ أنت تعمل محلياً. /no_think<|im_end|>\n"
+        "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant\n";
 
     llama_memory_clear(llama_get_memory(g_ctx), true);
     const int32_t needed = -llama_tokenize(g_vocab, prompt.c_str(),
