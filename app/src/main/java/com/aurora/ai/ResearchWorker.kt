@@ -14,7 +14,12 @@ import java.net.URLEncoder
 class ResearchWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val store = Store(applicationContext)
-        val queries = store.pendingResearch(2)
+        val queries = store.pendingResearch(2).filterNot { query ->
+            val q = query.lowercase()
+            listOf("سلاح", "أسلحة", "اسلحة", "ذخيرة", "مسدس", "بندقية", "سكين",
+                "weapon", "firearm", "gun", "ammunition", "explosive", "knife")
+                .any { q.contains(it) }
+        }
         if (queries.isEmpty()) return Result.success()
 
         var shouldRetry = false
@@ -22,17 +27,19 @@ class ResearchWorker(context: Context, params: WorkerParameters) : Worker(contex
             try {
                 val address = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
                 val doc = Jsoup.connect(address)
-                    .userAgent("Mozilla/5.0 (Linux; Android) AURORA/0.5")
-                    .timeout(10000)
-                    .maxBodySize(512 * 1024)
+                    .userAgent("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
+                    .header("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
+                    .timeout(15000)
+                    .maxBodySize(1024 * 1024)
+                    .followRedirects(true)
                     .get()
-                val results = doc.select(".result").take(3)
+                val results = doc.select(".result, .web-result, .result__body").take(3)
                 var saved = 0
                 for (item in results) {
-                    val link = item.selectFirst(".result__a") ?: continue
+                    val link = item.selectFirst("a.result__a, a.result-link, a[href]") ?: continue
                     val title = link.text().trim()
                     val url = link.absUrl("href")
-                    val snippet = item.selectFirst(".result__snippet")?.text().orEmpty().trim()
+                    val snippet = item.selectFirst(".result__snippet, .result-snippet, .snippet")?.text().orEmpty().trim()
                     if (title.isNotBlank() && url.startsWith("http")) {
                         store.savePage(title, url, snippet)
                         saved++
