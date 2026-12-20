@@ -16,6 +16,7 @@ import android.graphics.drawable.GradientDrawable
 import org.jsoup.Jsoup
 import java.net.URL
 import java.net.URLEncoder
+import java.net.URLDecoder
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -357,6 +358,17 @@ class MainActivity : Activity() {
         return restricted.none { q.contains(it) }
     }
 
+    private fun unwrapSearchUrl(raw: String): String {
+        return try {
+            val parsed = URL(raw)
+            if (parsed.host.contains("duckduckgo.com") && parsed.path.contains("/l/")) {
+                val encoded = parsed.query.orEmpty().split("&").firstOrNull { it.startsWith("uddg=") }
+                    ?.substringAfter("uddg=")
+                if (encoded.isNullOrBlank()) raw else URLDecoder.decode(encoded, "UTF-8")
+            } else raw
+        } catch (_: Exception) { raw }
+    }
+
     /** Searches online with resilient parsing; search results are indexed locally for offline retrieval. */
     private fun searchWeb(query: String): String {
         val encoded = URLEncoder.encode(query, "UTF-8")
@@ -382,7 +394,7 @@ class MainActivity : Activity() {
                     val link = block.selectFirst("a.result__a, a.result-link, a[href]")
                         ?: continue
                     val title = link.text().trim()
-                    val url = link.absUrl("href")
+                    val url = unwrapSearchUrl(link.absUrl("href"))
                     val snippet = block.selectFirst(".result__snippet, .result-snippet, .snippet")
                         ?.text().orEmpty().trim()
                     if (title.length < 3 || !url.startsWith("http")) continue
@@ -394,7 +406,7 @@ class MainActivity : Activity() {
                     val liteLinks = response.select("a.result-link")
                     for (link in liteLinks) {
                         val title = link.text().trim()
-                        val url = link.absUrl("href")
+                        val url = unwrapSearchUrl(link.absUrl("href"))
                         if (title.length >= 3 && url.startsWith("http") && !url.contains("duckduckgo.com")) {
                             results.putIfAbsent(url, "العنوان: $title\nالمصدر: $url")
                         }
