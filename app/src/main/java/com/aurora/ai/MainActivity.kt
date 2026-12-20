@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var modelManager: ModelManager
     private var nativeModelLoaded = false
+    private val nativeLlama = NativeLlama()
     private lateinit var chatList: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var prompt: EditText
@@ -271,11 +272,11 @@ class MainActivity : Activity() {
                     try {
                         if (!nativeModelLoaded) {
                             runOnUiThread { status.text = "جارٍ تحميل Qwen محلياً... قد يستغرق ذلك بعض الوقت" }
-                            nativeModelLoaded = NativeLlama.loadModel(model.absolutePath)
+                            nativeModelLoaded = nativeLlama.loadModel(model.absolutePath)
                         }
                         if (!nativeModelLoaded) throw IllegalStateException("تعذر تحميل النموذج المحلي")
                         runOnUiThread { status.text = "Qwen يعمل محلياً..." }
-                        val answer = NativeLlama.generate(value, 320)
+                        val answer = nativeLlama.generate(value, 320)
                         reply(if (answer.isBlank()) "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى." else answer)
                     } catch (e: Exception) {
                         nativeModelLoaded = false
@@ -473,7 +474,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        executor.execute { if (nativeModelLoaded) NativeLlama.release() }
+        executor.execute { if (nativeModelLoaded) nativeLlama.release() }
         executor.shutdown()
     }
 }
