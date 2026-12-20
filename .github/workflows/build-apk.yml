@@ -18,7 +18,7 @@ jobs:
       - name: Unpack Android project
         run: |
           mkdir source
-          unzip AURORA_Andr_v0.2_source.zip -d source
+          unzip AURORA_Andrd_v0.2_source.zip -d source
       - name: Build APK
         working-directory: source
         run: gradle --no-daemon assembleDebug
