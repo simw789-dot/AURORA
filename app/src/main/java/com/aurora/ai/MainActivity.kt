@@ -262,15 +262,18 @@ class MainActivity : Activity() {
         val conversationId = currentConversationId
         executor.execute {
             fun respond(message: String) = reply(message, conversationId)
-            store.queueResearch(value)
-            val webContext = if (hasValidatedInternet()) {
-                try { searchWeb(value) } catch (_: Exception) { "" }
-            } else ""
-            val local = store.findKnowledge(value)
-            if (webContext.isBlank() && !hasValidatedInternet() && local.isBlank()) {
-                respond("لا يوجد اتصال إنترنت، ولا توجد معرفة محلية مرتبطة بسؤالك. لم أتمكن من البحث الآن، لذلك لن أخمّن.")
+            if (!isSafeSearchQuery(value)) {
+                respond("لا أستطيع إجراء بحث يساعد في العثور على أسلحة أو أدوات مؤذية. يمكنني تقديم معلومات عامة عن السلامة والوقاية.")
                 return@execute
             }
+            val online = hasValidatedInternet()
+            if (online) store.queueResearch(value)
+            val webContext = if (online) {
+                try { searchWeb(value) } catch (e: Exception) {
+                    "تعذر الوصول إلى خدمة البحث: " + (e.message ?: "خطأ اتصال")
+                }
+            } else "لا يوجد اتصال إنترنت متحقق؛ سأعتمد على النموذج المحلي والذاكرة المحفوظة فقط."
+            val local = store.findKnowledge(value)
 
             val model = modelManager.modelFile()
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
@@ -316,7 +319,7 @@ class MainActivity : Activity() {
                 val answer = cleanModelOutput(nativeLlama.generate(promptContext, 192))
                 respond(if (answer.isBlank()) {
                     if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
-                    else if (webContext.isNotBlank()) "لم ينتج النموذج إجابة مركبة. هذه نتائج البحث المتاحة:\\n\\n$webContext" else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
+                    else if (webContext.isNotBlank()) "لم ينتج النموذج إجابة مركبة. هذه نتائج البحث المتاحة:\n\n$webContext" else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
                 } else answer)
             } catch (e: Exception) {
                 nativeModelLoaded = false
@@ -336,21 +339,79 @@ class MainActivity : Activity() {
         return value.trim()
     }
 
-    /** Search every user query while online; snippets are also indexed locally for later offline use. */
+    private fun isSafeSearchQuery(query: String): Boolean {
+        val q = query.lowercase()
+        val restricted = listOf(
+            "سلاح", "أسلحة", "اسلحة", "ذخيرة", "مسدس", "بندقية", "سكين",
+            "weapon", "firearm", "gun", "ammunition", "explosive", "knife"
+        )
+        return restricted.none { q.contains(it) }
+    }
+
+    /** Searches online with resilient parsing; search results are indexed locally for offline retrieval. */
     private fun searchWeb(query: String): String {
-        val address = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
-        val doc = Jsoup.connect(address).userAgent("Mozilla/5.0 (Linux; Android 15) AURORA/0.5")
-            .timeout(12000).maxBodySize(1024 * 1024).get()
-        val results = doc.select(".result").take(5).mapNotNull { element ->
-            val link = element.selectFirst(".result__a") ?: return@mapNotNull null
-            val title = link.text().trim()
-            val url = link.absUrl("href")
-            val snippet = element.selectFirst(".result__snippet")?.text().orEmpty().trim()
-            if (title.isBlank() || url.isBlank()) return@mapNotNull null
-            store.savePage(title, url, snippet)
-            "العنوان: $title\nالمصدر: $url\nالمقتطف: $snippet"
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val endpoints = listOf(
+            "https://html.duckduckgo.com/html/?q=$encoded",
+            "https://lite.duckduckgo.com/lite/?q=$encoded"
+        )
+        val failures = mutableListOf<String>()
+        for (endpoint in endpoints) {
+            try {
+                val response = Jsoup.connect(endpoint)
+                    .userAgent("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
+                    .header("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .timeout(15000)
+                    .maxBodySize(2 * 1024 * 1024)
+                    .followRedirects(true)
+                    .get()
+
+                val results = linkedMapOf<String, String>()
+                val blocks = response.select(".result, .web-result, .result__body")
+                for (block in blocks) {
+                    val link = block.selectFirst("a.result__a, a.result-link, a[href]")
+                        ?: continue
+                    val title = link.text().trim()
+                    val url = link.absUrl("href")
+                    val snippet = block.selectFirst(".result__snippet, .result-snippet, .snippet")
+                        ?.text().orEmpty().trim()
+                    if (title.length < 3 || !url.startsWith("http")) continue
+                    if (url.contains("duckduckgo.com") || url.contains("javascript:")) continue
+                    results.putIfAbsent(url, "العنوان: $title\nالمصدر: $url\nالمقتطف: $snippet")
+                }
+
+                if (results.isEmpty()) {
+                    val liteLinks = response.select("a.result-link")
+                    for (link in liteLinks) {
+                        val title = link.text().trim()
+                        val url = link.absUrl("href")
+                        if (title.length >= 3 && url.startsWith("http") && !url.contains("duckduckgo.com")) {
+                            results.putIfAbsent(url, "العنوان: $title\nالمصدر: $url")
+                        }
+                    }
+                }
+                if (results.isNotEmpty()) {
+                    val formatted = results.values.take(6).joinToString("\n\n")
+                    results.values.take(6).forEach { entry ->
+                        val title = Regex("العنوان: ([^\\n]+)").find(entry)?.groupValues?.get(1).orEmpty()
+                        val url = Regex("المصدر: ([^\\n]+)").find(entry)?.groupValues?.get(1).orEmpty()
+                        if (title.isNotBlank() && url.isNotBlank()) store.savePage(title, url, entry)
+                    }
+                    return formatted
+                }
+
+                val pageText = response.text().lowercase()
+                if (pageText.contains("captcha") || pageText.contains("anomaly") || pageText.contains("bots use")) {
+                    failures.add("محرك البحث طلب تحققاً إضافياً (قد يكون حظر آلي مؤقتاً).")
+                } else {
+                    failures.add("استجاب محرك البحث لكن لم أتعرف على تنسيق نتائجه.")
+                }
+            } catch (e: Exception) {
+                failures.add(e.message ?: e.javaClass.simpleName)
+            }
         }
-        return results.joinToString("\n\n")
+        return "لم أتمكن من استخراج نتائج البحث. " + failures.distinct().joinToString("؛ ")
     }
 
     private fun newChat() {
@@ -451,6 +512,10 @@ class MainActivity : Activity() {
         conversationId: Long = currentConversationId
     ) {
         if (query.isBlank()) return
+        if (!isSafeSearchQuery(query)) {
+            reply("لا أستطيع إجراء بحث يساعد في العثور على أسلحة أو أدوات مؤذية. يمكنني تقديم معلومات عامة عن السلامة والوقاية.", conversationId)
+            return
+        }
         if (!userAlreadyAdded) {
             store.addMessage("user", "بحث: $query", conversationId)
             store.updateConversationTitleIfDefault(conversationId, query)
@@ -459,9 +524,9 @@ class MainActivity : Activity() {
         if (currentConversationId == conversationId) status.text = "جارٍ البحث..."
         executor.execute {
             try {
-                val results = if (hasValidatedInternet()) searchWeb(query) else ""
-                reply(if (results.isBlank()) "لا يوجد اتصال إنترنت أو لم تظهر نتائج. جرّب لاحقاً."
-                    else "نتائج البحث المحفوظة في الذاكرة المحلية:\n\n$results", conversationId)
+                val results = if (hasValidatedInternet()) searchWeb(query) else "لا يوجد اتصال إنترنت متحقق. جرّب عند الاتصال بالشبكة."
+                reply(if (results.isBlank()) "لم يعِد محرك البحث نتائج قابلة للقراءة."
+                    else results, conversationId)
             } catch (e: Exception) {
                 reply("تعذر إكمال البحث: " + (e.message ?: "خطأ اتصال"), conversationId)
             }
