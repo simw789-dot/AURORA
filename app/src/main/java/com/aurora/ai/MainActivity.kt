@@ -258,7 +258,7 @@ class MainActivity : Activity() {
                 if (hasValidatedInternet()) {
                     runOnUiThread { runSearch(value, userAlreadyAdded = true) }
                 } else if (local.isNotBlank()) {
-                    reply("لا يوجد اتصال إنترنت صالح، لذلك لم أبحث في الويب. هذه معلومات عثرت عليها في ذاكرتي المحلية فقط:\\n\\n$local")
+                    reply("لا يوجد اتصال إنترنت صالح، لذلك لم أبحث في الويب. هذه معلومات عثرت عليها في ذاكرتي المحلية فقط:\n\n$local")
                 } else {
                     reply("لا يوجد اتصال إنترنت، ولا أملك معلومات محلية محفوظة كافية لهذا السؤال. لن أخمّن أو أدّعي أنني بحثت.")
                 }
@@ -269,7 +269,7 @@ class MainActivity : Activity() {
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
             if (!modelAvailable || (!modelVerified && !modelManager.verifyModelFile())) {
                 if (local.isNotBlank()) {
-                    reply("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\\n\\n$local")
+                    reply("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\n\n$local")
                 } else {
                     reply("ملف Qwen غير متوفر أو لم يجتز التحقق من SHA-256. افتح قسم «النموذج» للتحقق أو إعادة التنزيل. لم أستخدم الإنترنت ولم أخمّن.")
                 }
@@ -285,30 +285,30 @@ class MainActivity : Activity() {
                 if (!nativeModelLoaded) throw IllegalStateException("تعذر تحميل النموذج المحلي")
 
                 val history = store.recentMessages(12, currentConversationId)
-                    .joinToString("\\n") { (role, body) ->
+                    .joinToString("\n") { (role, body) ->
                         (if (role == "user") "المستخدم" else "AURORA") + ": " + body.take(1200)
                     }
                 val promptContext = buildString {
                     if (local.isNotBlank()) {
-                        append("مقتطفات من الذاكرة المحلية المحفوظة (مصادرها مذكورة داخل النص):\\n")
+                        append("مقتطفات من الذاكرة المحلية المحفوظة (مصادرها مذكورة داخل النص):\n")
                         append(local.take(6000))
-                        append("\\n\\n")
+                        append("\n\n")
                     }
-                    append("سياق المحادثة السابقة والحالية:\\n")
+                    append("سياق المحادثة السابقة والحالية:\n")
                     append(history.takeLast(7000))
-                    append("\\n\\nأجب عن آخر سؤال مباشرة. استخدم الذاكرة المحلية عند صلتها بالسؤال، وميّز بين ما ورد في المصادر وما تستنتجه. إذا لم تتوفر معلومة كافية فقل ذلك بوضوح. لا تدّعِ البحث في الإنترنت.")
+                    append("\n\nأجب عن آخر سؤال مباشرة. استخدم الذاكرة المحلية عند صلتها بالسؤال، وميّز بين ما ورد في المصادر وما تستنتجه. إذا لم تتوفر معلومة كافية فقل ذلك بوضوح. لا تدّعِ البحث في الإنترنت.")
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
                 val answer = nativeLlama.generate(promptContext, 320)
                 reply(if (answer.isBlank()) {
-                    if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\\n\\n$local"
+                    if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
                     else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
                 } else answer)
             } catch (e: Exception) {
                 nativeModelLoaded = false
-                val fallback = if (local.isNotBlank()) "\\n\\nالمعرفة المحلية المتاحة:\\n$local" else ""
+                val fallback = if (local.isNotBlank()) "\n\nالمعرفة المحلية المتاحة:\n$local" else ""
                 reply("تعذر تشغيل النموذج المحلي: " + (e.message ?: "خطأ غير معروف") +
-                    "\\nتحقق من مساحة الذاكرة وملف النموذج." + fallback)
+                    "\nتحقق من مساحة الذاكرة وملف النموذج." + fallback)
             }
         }
     }
