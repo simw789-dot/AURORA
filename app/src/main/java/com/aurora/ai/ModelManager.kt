@@ -28,20 +28,40 @@ class ModelManager(private val context: Context) {
 
     fun startDownload(): Long {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val previousId = prefs.getLong(KEY_DOWNLOAD, -1L)
-        if (previousId != -1L) {
-            val previous = manager.query(DownloadManager.Query().setFilterById(previousId))
-            previous.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED) return previousId
-                    if (status == DownloadManager.STATUS_SUCCESSFUL && verifyModelFile()) return previousId
+        val oldIds = mutableListOf<Pair<Long, Int>>()
+        manager.query(DownloadManager.Query()).use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+            val titleCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+            val statusCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+            while (cursor.moveToNext()) {
+                if (cursor.getString(titleCol) == "AURORA: تنزيل العقل المحلي") {
+                    oldIds.add(cursor.getLong(idCol) to cursor.getInt(statusCol))
                 }
             }
-            manager.remove(previousId)
         }
+
+        val active = oldIds.firstOrNull {
+            it.second == DownloadManager.STATUS_PENDING ||
+                it.second == DownloadManager.STATUS_RUNNING ||
+                it.second == DownloadManager.STATUS_PAUSED
+        }
+        if (active != null) {
+            oldIds.filter { it.first != active.first }.forEach { manager.remove(it.first) }
+            prefs.edit().putLong(KEY_DOWNLOAD, active.first).apply()
+            return active.first
+        }
+
+        val successful = oldIds.firstOrNull { it.second == DownloadManager.STATUS_SUCCESSFUL }
+        if (successful != null && verifyModelFile()) {
+            oldIds.filter { it.first != successful.first }.forEach { manager.remove(it.first) }
+            prefs.edit().putLong(KEY_DOWNLOAD, successful.first).apply()
+            return successful.first
+        }
+
+        oldIds.forEach { manager.remove(it.first) }
         val existingFile = modelFile()
         if (existingFile.exists()) existingFile.delete()
+
         val request = DownloadManager.Request(Uri.parse(MODEL_URL))
             .setTitle("AURORA: تنزيل العقل المحلي")
             .setDescription("Qwen3-0.6B Q3_K_M • 414 MB")
