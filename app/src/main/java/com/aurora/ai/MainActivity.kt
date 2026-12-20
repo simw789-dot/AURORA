@@ -5,173 +5,288 @@ import android.app.AlertDialog
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.content.Context
 import android.widget.*
-import android.content.*
-import android.app.DownloadManager
-import android.net.Uri
-import android.os.Environment
-import org.json.JSONArray
-import org.json.JSONObject
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import org.jsoup.Jsoup
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var store: Store
-    private lateinit var output: TextView
-    private lateinit var prompt: EditText
-    private lateinit var scroll: ScrollView
-    private val prefs by lazy { getSharedPreferences("aurora_settings", MODE_PRIVATE) }
     private lateinit var modelManager: ModelManager
+    private lateinit var chatList: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var prompt: EditText
+    private lateinit var status: TextView
+    private val bg = 0xFF101522.toInt()
+    private val panel = 0xFF1B2638.toInt()
+    private val accent = 0xFF72D7F5.toInt()
+    private val mainText = 0xFFF0F4FA.toInt()
+    private val muted = 0xFFA8B6C9.toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
         modelManager = ModelManager(this)
         buildUi()
+        renderHistory()
     }
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun rounded(color: Int, radius: Int = 18) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+    }
+    private fun text(value: String, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            this.text = value; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
     private fun buildUi() {
-        val bg = 0xFF101522.toInt()
-        val panel = 0xFF1B2638.toInt()
-        val cyan = 0xFF66D9FF.toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 12)
             setBackgroundColor(bg)
+            setPadding(dp(16), dp(8), dp(16), dp(10))
         }
-        val header = TextView(this).apply {
-            text = "✦ AURORA AI  •  v0.3"
-            textSize = 23f; setTextColor(cyan); gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 12, 4, 14)
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(12))
         }
-        root.addView(header)
-        val sub = TextView(this).apply {
-            text = "مساعد بحث وذاكرة — نسخة تجريبية"
-            textSize = 13f; setTextColor(0xFFB7C5D9.toInt())
-        }
-        root.addView(sub)
-        scroll = ScrollView(this)
-        output = TextView(this).apply {
-            text = "مرحباً بك في AURORA. هذه نسخة الانتقال إلى العقل المحلي. نزّل النموذج أولاً؛ تشغيل الاستدلال المحلي سيُفعّل بعد دمج محرك llama.cpp."
-            textSize = 15f; setTextColor(0xFFEAF1FF.toInt()); setPadding(14,14,14,14)
-            setBackgroundColor(panel)
-        }
-        scroll.addView(output)
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(text("✦ AURORA", 22f, accent, true))
+        brand.addView(text("مساعدك المحلي • خصوصيتك أولاً", 11f, muted))
+        top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(topButton("＋") { newChat() })
+        top.addView(topButton("⋮") { showMenu() })
+        root.addView(top)
+
+        status = text("جاهز • الوضع المحلي", 11f, muted)
+        status.setPadding(dp(10), dp(7), dp(10), dp(7))
+        status.background = rounded(panel, 12)
+        root.addView(status)
+
+        scroll = ScrollView(this).apply { isFillViewport = true; setPadding(0, dp(12), 0, dp(12)) }
+        chatList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(chatList)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        prompt = EditText(this).apply {
-            hint = "اكتب رسالتك أو سؤال البحث..."
-            setTextColor(-1); setHintTextColor(0xFF9AAAC0.toInt())
-            setBackgroundColor(panel); setPadding(12,10,12,10)
+
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tools.addView(toolButton("بحث ويب") { searchDialog() }, LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(toolButton("الذاكرة") { memoryDialog() }, LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(toolButton("النموذج") { modelDialog() }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(tools)
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(5), dp(5), dp(5))
+            background = rounded(panel, 24)
         }
-        root.addView(prompt, LinearLayout.LayoutParams(-1, -2).apply { topMargin=10 })
-        val row1 = LinearLayout(this)
-        row1.addView(makeButton("إرسال") { chat() }, LinearLayout.LayoutParams(0,-2,1f))
-        row1.addView(makeButton("بحث ويب") { search() }, LinearLayout.LayoutParams(0,-2,1f))
-        root.addView(row1)
-        val row2 = LinearLayout(this)
-        row2.addView(makeButton("حفظ صفحة") { learnDialog() }, LinearLayout.LayoutParams(0,-2,1f))
-        row2.addView(makeButton("العقل المحلي") { modelDialog() }, LinearLayout.LayoutParams(0,-2,1f))
-        row2.addView(makeButton("الذاكرة") { showStats() }, LinearLayout.LayoutParams(0,-2,1f))
-        root.addView(row2)
+        prompt = EditText(this).apply {
+            hint = "اكتب رسالتك إلى AURORA..."
+            setTextColor(mainText); setHintTextColor(muted); textSize = 15f
+            maxLines = 4; background = null; setPadding(dp(8), dp(8), dp(8), dp(8))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, action, _ ->
+                if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { chat(); true } else false
+            }
+        }
+        composer.addView(prompt, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(TextView(this).apply {
+            text = "↑"; textSize = 23f; gravity = Gravity.CENTER; setTextColor(bg)
+            background = rounded(accent, 20)
+            setOnClickListener { chat() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        root.addView(text("محادثاتك وذاكرتك محفوظة على الجهاز.", 10f, muted).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(7), 0, 0)
+        })
         setContentView(root)
     }
 
-    private fun makeButton(label: String, action: () -> Unit) = Button(this).apply {
-        text=label; textSize=12f; setOnClickListener { action() }
+    private fun topButton(value: String, action: () -> Unit) = TextView(this).apply {
+        text = value; textSize = 22f; gravity = Gravity.CENTER; setTextColor(mainText)
+        background = rounded(panel, 14); setOnClickListener { action() }
+        layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(6) }
+    }
+    private fun toolButton(value: String, action: () -> Unit) = Button(this).apply {
+        text = value; textSize = 11f; isAllCaps = false; setOnClickListener { action() }
     }
 
-    private fun show(text: String) { runOnUiThread { output.text = text; scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } } }
-    private fun busy(message: String) { show(message) }
+    private fun addBubble(message: String, user: Boolean) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (user) Gravity.END else Gravity.START
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        val bubble = TextView(this).apply {
+            text = message; textSize = 15f; setTextColor(mainText)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = rounded(if (user) 0xFF24445B.toInt() else panel, 18)
+        }
+        row.addView(bubble, LinearLayout.LayoutParams(0, -2, 0.88f))
+        chatList.addView(row)
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun renderHistory() {
+        chatList.removeAllViews()
+        val history = store.recentMessages(80)
+        if (history.isEmpty()) addBubble(
+            "مرحباً بك في AURORA.\n\nمشروع مساعد محلي يهدف إلى العمل على جهازك مع ذاكرة خاصة. البحث وحفظ الصفحات متاحان الآن. تشغيل النموذج وتوليد الإجابات محلياً يتطلبان دمج محرك الاستدلال واختباره.",
+            false
+        ) else history.forEach { (role, body) -> addBubble(body, role == "user") }
+    }
+
+    private fun reply(message: String) {
+        store.addMessage("assistant", message)
+        runOnUiThread { addBubble(message, false); status.text = "جاهز • محفوظ محلياً" }
+    }
 
     private fun chat() {
-        val text=prompt.text.toString().trim()
-        if(text.isEmpty()) return
+        val value = prompt.text.toString().trim()
+        if (value.isEmpty()) return
         prompt.setText("")
-        store.addMessage("user",text)
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(prompt.windowToken, 0)
+        store.addMessage("user", value); addBubble(value, true)
         val model = modelManager.modelFile()
-        if (!model.exists() || model.length() < 300_000_000L) {
-            show("العقل المحلي غير موجود بعد. افتح «العقل المحلي» لتنزيل النموذج أولاً.\n\nيمكنك استخدام زر «بحث ويب» الآن.")
-            return
+        val response = if (!model.exists() || model.length() < 300_000_000L) {
+            "النموذج المحلي غير منزّل بعد. افتح «النموذج» لتنزيل Qwen3-0.6B.\n\nالبحث والحفظ أدوات منفصلة حالياً؛ لن أدّعي أن النموذج يجيب أو يبحث ذاتياً قبل دمج محرك الاستدلال."
+        } else {
+            "ملف النموذج موجود، لكن محرك الاستدلال المحلي لم يُدمج ويُختبر بعد. لن أرسل رسالتك إلى أي API ولن أعرض إجابة وهمية. استخدم أدوات البحث والذاكرة مؤقتاً."
         }
-        show("تم العثور على ملف النموذج (${model.length()/1_000_000} MB).\n\nمحرك الاستدلال المحلي لم يُدمج بعد في هذه النسخة؛ هذه المرحلة تجهّز النموذج وتتحقق من سلامته. لن أرسل سؤالك إلى أي API.")
+        reply(response)
+    }
+
+    private fun newChat() {
+        AlertDialog.Builder(this).setTitle("محادثة جديدة")
+            .setMessage("سيبقى السجل السابق محفوظاً محلياً. هل تريد مسح العرض الحالي؟")
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("بدء جديد") { _, _ ->
+                chatList.removeAllViews()
+                addBubble("بدأت جلسة جديدة. السجل السابق ما زال محفوظاً.", false)
+            }.show()
+    }
+
+    private fun showMenu() {
+        val items = arrayOf("حالة النموذج", "إحصاءات الذاكرة", "حفظ صفحة من رابط", "حول AURORA")
+        AlertDialog.Builder(this).setTitle("AURORA").setItems(items) { _, which ->
+            when (which) {
+                0 -> modelDialog()
+                1 -> memoryDialog()
+                2 -> learnDialog()
+                3 -> AlertDialog.Builder(this).setTitle("حول AURORA")
+                    .setMessage("AURORA مشروع مساعد محلي. هدفه تشغيل نموذج على الجهاز مع بحث اختياري وذاكرة محلية قابلة للمراجعة. لا يعتمد على مزود نماذج سحابي.")
+                    .setPositiveButton("حسناً", null).show()
+            }
+        }.show()
+    }
+
+    private fun searchDialog() {
+        val input = EditText(this).apply { hint = "ما الذي تريد البحث عنه؟" }
+        AlertDialog.Builder(this).setTitle("بحث الويب").setView(input)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("بحث") { _, _ -> runSearch(input.text.toString().trim()) }.show()
+    }
+
+    private fun runSearch(query: String) {
+        if (query.isBlank()) return
+        store.addMessage("user", "بحث: $query"); addBubble("أبحث عن: $query", true)
+        status.text = "جارٍ البحث..."
+        executor.execute {
+            try {
+                val address = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
+                val doc = Jsoup.connect(address).userAgent("Mozilla/5.0").timeout(20000).get()
+                val results = doc.select(".result").take(6).mapNotNull { element ->
+                    val link = element.selectFirst(".result__a") ?: return@mapNotNull null
+                    val snippet = element.selectFirst(".result__snippet")?.text().orEmpty()
+                    link.text() + "\n" + link.absUrl("href") + "\n" + snippet
+                }
+                reply(if (results.isEmpty()) "لم تظهر نتائج. جرّب كلمات مختلفة."
+                    else "نتائج البحث؛ تحقق من المصادر قبل الاعتماد عليها:\n\n" + results.joinToString("\n\n"))
+            } catch (e: Exception) { reply("تعذر إكمال البحث: " + (e.message ?: "خطأ اتصال")) }
+        }
+    }
+
+    private fun learnDialog() {
+        val input = EditText(this).apply { hint = "https://example.com"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("إضافة معرفة إلى الذاكرة").setView(input)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("قراءة وحفظ") { _, _ -> savePage(input.text.toString().trim()) }.show()
+    }
+
+    private fun savePage(link: String) {
+        if (link.isBlank()) return
+        status.text = "جارٍ قراءة الصفحة..."
+        executor.execute {
+            try {
+                val parsed = URL(link)
+                if (parsed.protocol != "http" && parsed.protocol != "https") throw Exception("يسمح بروابط HTTP وHTTPS فقط")
+                val doc = Jsoup.connect(link).userAgent("Mozilla/5.0").timeout(25000).get()
+                val title = doc.title().ifBlank { link }
+                doc.select("script,style,nav,footer,header,noscript").remove()
+                val body = doc.text().take(24000)
+                if (body.isBlank()) throw Exception("لا يوجد نص قابل للحفظ")
+                store.savePage(title, link, body)
+                reply("تم حفظ الصفحة محلياً.\nالعنوان: $title\nعدد الأحرف: " + body.length + "\nالمصدر: $link")
+            } catch (e: Exception) { reply("تعذرت قراءة الصفحة: " + (e.message ?: "خطأ غير معروف")) }
+        }
+    }
+
+    private fun memoryDialog() {
+        val (messages, knowledge) = store.counts()
+        val file = modelManager.modelFile()
+        val modelState = if (file.exists()) "موجود (" + file.length() / 1_000_000 + " MB)" else "غير منزّل"
+        AlertDialog.Builder(this).setTitle("ذاكرة AURORA")
+            .setMessage("الرسائل: $messages\nصفحات المعرفة: $knowledge\nملف النموذج: $modelState\n\nالمعرفة تُحفظ وتُسترجع من قاعدة محلية؛ هذا لا يغيّر أوزان النموذج ولا يعني تدريباً ذاتياً.")
+            .setPositiveButton("حسناً", null)
+            .setNeutralButton("البحث في الذاكرة") { _, _ -> memorySearchDialog() }.show()
+    }
+
+    private fun memorySearchDialog() {
+        val input = EditText(this).apply { hint = "كلمات للبحث في الصفحات المحفوظة" }
+        AlertDialog.Builder(this).setTitle("استرجاع من الذاكرة").setView(input)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("استرجاع") { _, _ ->
+                executor.execute {
+                    val found = store.findKnowledge(input.text.toString().trim())
+                    reply(if (found.isBlank()) "لم أجد صفحات محفوظة تطابق الكلمات." else "نتائج من الذاكرة المحلية:\n\n$found")
+                }
+            }.show()
     }
 
     private fun modelDialog() {
         val file = modelManager.modelFile()
-        val state = if (file.exists()) "ملف النموذج موجود: ${file.length()/1_000_000} MB" else "لم يتم تنزيل النموذج بعد. الحجم المتوقع نحو 414 MB."
-        val info = TextView(this).apply {
-            text = "Qwen3-0.6B • Q3_K_M\n\n$state\n\nهذا أصغر من Q4 مع احتفاظ أفضل بالجودة من ضغط Q2. يلزم اتصال إنترنت ومساحة فارغة لا تقل عن 1 GB.\n\nتنزيل النموذج لا يعني أن المحرك أصبح يعمل؛ دمج llama.cpp هو المرحلة التالية."
-            textSize = 15f; setTextColor(0xFFEAF1FF.toInt()); setPadding(28,24,28,24)
-        }
-        val dialog = AlertDialog.Builder(this).setTitle("العقل المحلي لـ AURORA").setView(info)
-            .setNegativeButton("إغلاق",null)
-            .setNeutralButton("التحقق",null)
-            .setPositiveButton(if (file.exists()) "إعادة تنزيل" else "تنزيل العقل",null).create()
+        val state = if (file.exists()) "الملف موجود: " + file.length() / 1_000_000 + " MB" else "لم يتم تنزيل النموذج. الحجم المتوقع نحو 414 MB."
+        val dialog = AlertDialog.Builder(this).setTitle("العقل المحلي")
+            .setMessage("Qwen3-0.6B • Q3_K_M\n\n$state\n\nالتنزيل والتحقق متاحان، لكن محرك الاستدلال لم يُدمج بعد؛ لن يعمل توليد الإجابات حتى اكتمال هذه المرحلة.")
+            .setNegativeButton("إغلاق", null).setNeutralButton("التحقق", null)
+            .setPositiveButton(if (file.exists()) "إعادة التنزيل" else "تنزيل النموذج", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (file.exists()) file.delete()
                 val id = modelManager.startDownload()
-                show("بدأ تنزيل Qwen3-0.6B Q3_K_M. رقم المهمة: $id\nيمكنك متابعة التنزيل من إشعارات Android.")
+                reply("بدأ تنزيل النموذج المحلي. رقم المهمة: $id. تابع التقدم من إشعارات Android.")
                 dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                show("جارٍ التحقق من حالة التنزيل وسلامة الملف...")
-                executor.execute { show(modelManager.checkDownload()) }
+                status.text = "جارٍ التحقق..."
+                executor.execute { reply(modelManager.checkDownload()) }
                 dialog.dismiss()
             }
         }
         dialog.show()
     }
 
-    private fun search() {
-        val q=prompt.text.toString().trim()
-        if(q.isEmpty()) return
-        busy("جارٍ البحث في الويب...")
-        executor.execute {
-            try {
-                val url="https://html.duckduckgo.com/html/?q="+URLEncoder.encode(q,"UTF-8")
-                val doc=Jsoup.connect(url).userAgent("Mozilla/5.0").timeout(20000).get()
-                val results=doc.select(".result").take(7).mapNotNull { el ->
-                    val a=el.selectFirst(".result__a") ?: return@mapNotNull null
-                    val sn=el.selectFirst(".result__snippet")?.text().orEmpty()
-                    "${a.text()}\n${a.absUrl("href")}\n$sn"
-                }
-                show(if(results.isEmpty()) "لم تظهر نتائج. جرّب صياغة أخرى." else results.joinToString("\n\n"))
-            } catch(e:Exception) { show("فشل البحث: ${e.message}") }
-        }
+    override fun onDestroy() {
+        super.onDestroy()
+        executor.shutdown()
     }
-
-    private fun learnDialog() {
-        val input=EditText(this).apply { hint="https://example.com"; setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle("حفظ صفحة في ذاكرة AURORA").setView(input)
-            .setNegativeButton("إلغاء",null).setPositiveButton("قراءة وحفظ") { _,_ ->
-                val link=input.text.toString().trim()
-                busy("جارٍ قراءة الصفحة...")
-                executor.execute {
-                    try {
-                        val parsed=URL(link)
-                        if(parsed.protocol!="http" && parsed.protocol!="https") throw Exception("يسمح بروابط HTTP وHTTPS فقط")
-                        val doc=Jsoup.connect(link).userAgent("Mozilla/5.0").timeout(25000).get()
-                        val title=doc.title().ifBlank { link }
-                        doc.select("script,style,nav,footer,header,noscript").remove()
-                        val text=doc.text().take(24000)
-                        store.savePage(title,link,text)
-                        show("تم حفظ الصفحة في الذاكرة المحلية.\nالعنوان: $title\nعدد الأحرف: ${text.length}")
-                    } catch(e:Exception) { show("تعذرت قراءة الصفحة: ${e.message}") }
-                }
-            }.show()
-    }
-
-    private fun showStats() {
-        val (messages,knowledge)=store.counts()
-        val model = modelManager.modelFile()
-        show("إحصاءات AURORA v0.3\n\nالرسائل: $messages\nصفحات المعرفة: $knowledge\nملف العقل: ${if(model.exists()) "موجود (${model.length()/1_000_000} MB)" else "غير منزّل"}\n\nالذاكرة تحفظ المعرفة ولا تعيد تدريب أوزان النموذج.")
-    }
-
-    override fun onDestroy() { super.onDestroy(); executor.shutdown() }
 }
