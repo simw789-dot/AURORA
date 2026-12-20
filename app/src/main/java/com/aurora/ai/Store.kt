@@ -103,9 +103,9 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 2) {
         readableDatabase.rawQuery(
             "SELECT title,url,body FROM knowledge WHERE $where ORDER BY id DESC LIMIT 4", args
         ).use { c ->
-            while(c.moveToNext()) rows.add("Source: ${c.getString(0)} (${c.getString(1)})\\n${c.getString(2).take(1800)}")
+            while(c.moveToNext()) rows.add("Source: ${c.getString(0)} (${c.getString(1)})\n${c.getString(2).take(1800)}")
         }
-        return rows.joinToString("\\n\\n")
+        return rows.joinToString("\n\n")
     }
 
     fun counts(): Pair<Int,Int> {
