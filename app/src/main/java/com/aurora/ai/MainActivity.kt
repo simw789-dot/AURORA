@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var store: Store
     private lateinit var modelManager: ModelManager
+    private var nativeModelLoaded = false
     private lateinit var chatList: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var prompt: EditText
@@ -264,9 +265,23 @@ class MainActivity : Activity() {
                 reply("اعتمدت على المعرفة المحفوظة على هذا الجهاز فقط (من دون بحث ويب):\n\n$local")
             } else {
                 val model = modelManager.modelFile()
-                val modelNote = if (model.exists() && model.length() >= 300_000_000L)
-                    "ملف Qwen موجود" else "نموذج Qwen لم يُنزّل بعد"
-                reply("لم أجد مادة محلية محفوظة تطابق سؤالك. $modelNote، لكن محرك الاستدلال لم يُدمج بعد، لذلك لا أستطيع توليد إجابة من أوزان النموذج في هذه النسخة. لم أستخدم الإنترنت ولم أخترع إجابة.")
+                if (!model.exists() || model.length() < 300_000_000L) {
+                    reply("لم أجد مادة محلية محفوظة تطابق سؤالك، وملف Qwen غير متوفر أو غير مكتمل. نزّل النموذج من قسم «النموذج» ثم أعد المحاولة. لم أستخدم الإنترنت ولم أخترع إجابة.")
+                } else {
+                    try {
+                        if (!nativeModelLoaded) {
+                            runOnUiThread { status.text = "جارٍ تحميل Qwen محلياً... قد يستغرق ذلك بعض الوقت" }
+                            nativeModelLoaded = NativeLlama.loadModel(model.absolutePath)
+                        }
+                        if (!nativeModelLoaded) throw IllegalStateException("تعذر تحميل النموذج المحلي")
+                        runOnUiThread { status.text = "Qwen يعمل محلياً..." }
+                        val answer = NativeLlama.generate(value, 320)
+                        reply(if (answer.isBlank()) "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى." else answer)
+                    } catch (e: Exception) {
+                        nativeModelLoaded = false
+                        reply("تعذر تشغيل النموذج المحلي: " + (e.message ?: "خطأ غير معروف") + "\nتحقق من مساحة الذاكرة وملف النموذج.")
+                    }
+                }
             }
         }
     }
@@ -459,5 +474,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         executor.shutdown()
+        if (nativeModelLoaded) NativeLlama.release()
     }
 }
