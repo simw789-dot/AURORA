@@ -5,6 +5,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.jsoup.Jsoup
 import java.net.URLEncoder
+import java.net.URLDecoder
 
 /**
  * Quiet background knowledge indexing.
@@ -38,7 +39,14 @@ class ResearchWorker(context: Context, params: WorkerParameters) : Worker(contex
                 for (item in results) {
                     val link = item.selectFirst("a.result__a, a.result-link, a[href]") ?: continue
                     val title = link.text().trim()
-                    val url = link.absUrl("href")
+                    val rawUrl = link.absUrl("href")
+                    val url = try {
+                        val parsed = java.net.URL(rawUrl)
+                        if (parsed.host.contains("duckduckgo.com") && parsed.path.contains("/l/")) {
+                            val encoded = parsed.query.orEmpty().split("&").firstOrNull { it.startsWith("uddg=") }?.substringAfter("uddg=")
+                            if (encoded.isNullOrBlank()) rawUrl else URLDecoder.decode(encoded, "UTF-8")
+                        } else rawUrl
+                    } catch (_: Exception) { rawUrl }
                     val snippet = item.selectFirst(".result__snippet, .result-snippet, .snippet")?.text().orEmpty().trim()
                     if (title.isNotBlank() && url.startsWith("http")) {
                         store.savePage(title, url, snippet)
