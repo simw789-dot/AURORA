@@ -8,7 +8,7 @@ import android.os.Environment
 import java.io.File
 import java.security.MessageDigest
 
-/** Downloads and validates the optional local GGUF model. Inference is provided by the native runtime added in the next milestone. */
+/** Downloads, validates and exposes the local GGUF model used by the JNI inference runtime. */
 class ModelManager(private val context: Context) {
     companion object {
         const val MODEL_FILE = "Qwen3-0.6B-Q3_K_M.gguf"
@@ -66,6 +66,16 @@ class ModelManager(private val context: Context) {
                 DownloadManager.STATUS_PENDING -> "التنزيل ينتظر البدء."
                 else -> "حالة تنزيل غير معروفة."
             }
+        }
+    }
+
+    fun verifyModelFile(): Boolean {
+        val file = modelFile()
+        if (!file.isFile || file.length() < 300_000_000L) return false
+        return try {
+            sha256(file).equals(EXPECTED_SHA256, ignoreCase = true)
+        } catch (_: Exception) {
+            false
         }
     }
 
