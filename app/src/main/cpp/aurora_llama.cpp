@@ -82,7 +82,7 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
         "<|im_start|>system\nأنت AURORA، مساعد مفيد ودقيق. أجب بلغة المستخدم. "
         "استفد من سياق المحادثة والذاكرة المحلية المرفقين في رسالة المستخدم. "
         "إذا لم تعرف، صرّح بذلك ولا تخترع معلومات. لا تستخدم الإنترنت؛ أنت تعمل محلياً. /no_think<|im_end|>\n"
-        "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant\n";
+        "<|im_start|>user\n" + user + "\\n/no_think<|im_end|>\n<|im_start|>assistant\n";
 
     llama_memory_clear(llama_get_memory(g_ctx), true);
     const int32_t needed = -llama_tokenize(g_vocab, prompt.c_str(),
@@ -109,8 +109,8 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
         llama_batch_ext_free(batch);
         return env->NewStringUTF("تعذر تهيئة مولّد الرموز.");
     }
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.9f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(20));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.8f, 1));
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
