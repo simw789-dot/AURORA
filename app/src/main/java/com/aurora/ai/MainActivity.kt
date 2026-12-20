@@ -45,6 +45,7 @@ class MainActivity : Activity() {
         store = Store(this)
         currentConversationId = store.ensureConversation()
         modelManager = ModelManager(this)
+        ResearchScheduler.schedule(this)
         buildUi()
         renderHistory()
     }
@@ -261,15 +262,11 @@ class MainActivity : Activity() {
         val conversationId = currentConversationId
         executor.execute {
             fun respond(message: String) = reply(message, conversationId)
+            store.queueResearch(value)
+            val webContext = if (hasValidatedInternet()) searchWeb(value) else ""
             val local = store.findKnowledge(value)
-            if (needsWebSearch(value)) {
-                if (hasValidatedInternet()) {
-                    runOnUiThread { runSearch(value, userAlreadyAdded = true, conversationId = conversationId) }
-                } else if (local.isNotBlank()) {
-                    respond("لا يوجد اتصال إنترنت صالح، لذلك لم أبحث في الويب. هذه معلومات عثرت عليها في ذاكرتي المحلية فقط:\n\n$local")
-                } else {
-                    respond("لا يوجد اتصال إنترنت، ولا أملك معلومات محلية محفوظة كافية لهذا السؤال. لن أخمّن أو أدّعي أنني بحثت.")
-                }
+            if (webContext.isBlank() && !hasValidatedInternet() && local.isBlank()) {
+                respond("لا يوجد اتصال إنترنت، ولا توجد معرفة محلية مرتبطة بسؤالك. لم أتمكن من البحث الآن، لذلك لن أخمّن.")
                 return@execute
             }
 
@@ -307,10 +304,10 @@ class MainActivity : Activity() {
                     append("\n\nأجب عن آخر سؤال مباشرة. استخدم الذاكرة المحلية عند صلتها بالسؤال، وميّز بين ما ورد في المصادر وما تستنتجه. إذا لم تتوفر معلومة كافية فقل ذلك بوضوح. لا تدّعِ البحث في الإنترنت.")
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
-                val answer = nativeLlama.generate(promptContext, 320)
+                val answer = cleanModelOutput(nativeLlama.generate(promptContext, 192))
                 respond(if (answer.isBlank()) {
                     if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
-                    else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
+                    else if (webContext.isNotBlank()) "لم ينتج النموذج إجابة مركبة. هذه نتائج البحث المتاحة:\\n\\n$webContext" else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
                 } else answer)
             } catch (e: Exception) {
                 nativeModelLoaded = false
@@ -319,6 +316,32 @@ class MainActivity : Activity() {
                     "\nتحقق من مساحة الذاكرة وملف النموذج." + fallback)
             }
         }
+    }
+
+    private fun cleanModelOutput(raw: String): String {
+        var value = raw
+        value = value.replace(Regex("(?is)<think>.*?</think>"), "")
+        value = value.replace(Regex("(?is)<think>.*$"), "")
+        value = value.replace(Regex("<\\|[^|>]+\\|>"), "")
+        value = value.replace(Regex("(?m)^\\s*(assistant|final)\\s*:?"), "")
+        return value.trim()
+    }
+
+    /** Search every user query while online; snippets are also indexed locally for later offline use. */
+    private fun searchWeb(query: String): String {
+        val address = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.connect(address).userAgent("Mozilla/5.0 (Linux; Android 15) AURORA/0.5")
+            .timeout(12000).maxBodySize(1024 * 1024).get()
+        val results = doc.select(".result").take(5).mapNotNull { element ->
+            val link = element.selectFirst(".result__a") ?: return@mapNotNull null
+            val title = link.text().trim()
+            val url = link.absUrl("href")
+            val snippet = element.selectFirst(".result__snippet")?.text().orEmpty().trim()
+            if (title.isBlank() || url.isBlank()) return@mapNotNull null
+            store.savePage(title, url, snippet)
+            "العنوان: $title\\nالمصدر: $url\\nالمقتطف: $snippet"
+        }
+        return results.joinToString("\\n\\n")
     }
 
     private fun newChat() {
@@ -427,16 +450,12 @@ class MainActivity : Activity() {
         if (currentConversationId == conversationId) status.text = "جارٍ البحث..."
         executor.execute {
             try {
-                val address = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
-                val doc = Jsoup.connect(address).userAgent("Mozilla/5.0").timeout(20000).get()
-                val results = doc.select(".result").take(6).mapNotNull { element ->
-                    val link = element.selectFirst(".result__a") ?: return@mapNotNull null
-                    val snippet = element.selectFirst(".result__snippet")?.text().orEmpty()
-                    link.text() + "\n" + link.absUrl("href") + "\n" + snippet
-                }
-                reply(if (results.isEmpty()) "لم تظهر نتائج. جرّب كلمات مختلفة."
-                    else "نتائج البحث؛ تحقق من المصادر قبل الاعتماد عليها:\n\n" + results.joinToString("\n\n"), conversationId)
-            } catch (e: Exception) { reply("تعذر إكمال البحث: " + (e.message ?: "خطأ اتصال"), conversationId) }
+                val results = if (hasValidatedInternet()) searchWeb(query) else ""
+                reply(if (results.isBlank()) "لا يوجد اتصال إنترنت أو لم تظهر نتائج. جرّب لاحقاً."
+                    else "نتائج البحث المحفوظة في الذاكرة المحلية:\\n\\n$results", conversationId)
+            } catch (e: Exception) {
+                reply("تعذر إكمال البحث: " + (e.message ?: "خطأ اتصال"), conversationId)
+            }
         }
     }
 
@@ -496,11 +515,16 @@ class MainActivity : Activity() {
             .setPositiveButton(if (file.exists()) "إعادة التنزيل" else "تنزيل النموذج", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (modelManager.verifyModelFile()) {
+                    modelVerified = true
+                    reply("النموذج موجود وسليم بالفعل؛ لن أكرر تنزيله.")
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
                 if (nativeModelLoaded) { nativeLlama.release(); nativeModelLoaded = false }
                 modelVerified = false
-                if (file.exists()) file.delete()
                 val id = modelManager.startDownload()
-                reply("بدأ تنزيل النموذج المحلي. رقم المهمة: $id. تابع التقدم من إشعارات Android.")
+                reply("بدأ تنزيل النموذج أو أن التنزيل جارٍ بالفعل. رقم المهمة: $id. لن أنشئ مهمة مكررة.")
                 dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
