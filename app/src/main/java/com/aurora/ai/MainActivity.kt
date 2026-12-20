@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.os.Build
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import android.widget.*
@@ -32,6 +35,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         store = Store(this)
         currentConversationId = store.ensureConversation()
         modelManager = ModelManager(this)
@@ -53,7 +60,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            setPadding(dp(16), dp(8), dp(16), dp(10))
+            setPadding(dp(14), dp(6), dp(14), dp(8))
         }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -69,32 +76,43 @@ class MainActivity : Activity() {
         top.addView(topButton("⋮") { showMenu() })
         root.addView(top)
 
-        status = text("جاهز • الوضع المحلي", 11f, muted)
-        status.setPadding(dp(10), dp(7), dp(10), dp(7))
+        status = text("جاهز • الوضع المحلي", 12f, muted)
+        status.setPadding(dp(12), dp(8), dp(12), dp(8))
         status.background = rounded(panel, 12)
         root.addView(status)
 
-        scroll = ScrollView(this).apply { isFillViewport = true; setPadding(0, dp(12), 0, dp(12)) }
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(0, dp(10), 0, dp(10))
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
         chatList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(chatList)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools.addView(toolButton("بحث ويب") { searchDialog() }, LinearLayout.LayoutParams(0, -2, 1f))
-        tools.addView(toolButton("الذاكرة") { memoryDialog() }, LinearLayout.LayoutParams(0, -2, 1f))
-        tools.addView(toolButton("النموذج") { modelDialog() }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(tools)
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        }
+        tools.addView(toolButton("⌕  بحث ويب") { searchDialog() }, toolParams())
+        tools.addView(toolButton("▤  الذاكرة") { memoryDialog() }, toolParams())
+        tools.addView(toolButton("◈  النموذج") { modelDialog() }, toolParams())
+        root.addView(tools, LinearLayout.LayoutParams(-1, -2))
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(5), dp(5), dp(5))
+            setPadding(dp(10), dp(4), dp(4), dp(4))
             background = rounded(panel, 24)
         }
         prompt = EditText(this).apply {
             hint = "اكتب رسالتك إلى AURORA..."
             setTextColor(mainText); setHintTextColor(muted); textSize = 15f
-            maxLines = 4; background = null; setPadding(dp(8), dp(8), dp(8), dp(8))
+            minLines = 1; maxLines = 4; background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
             setOnEditorActionListener { _, action, _ ->
                 if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { chat(); true } else false
@@ -105,21 +123,58 @@ class MainActivity : Activity() {
             text = "↑"; textSize = 23f; gravity = Gravity.CENTER; setTextColor(bg)
             background = rounded(accent, 20)
             setOnClickListener { chat() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-        root.addView(text("محادثاتك وذاكرتك محفوظة على الجهاز.", 10f, muted).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(7), 0, 0)
-        })
         setContentView(root)
+        applyWindowInsets(root)
     }
 
     private fun topButton(value: String, action: () -> Unit) = TextView(this).apply {
-        text = value; textSize = 22f; gravity = Gravity.CENTER; setTextColor(mainText)
+        text = value; textSize = 21f; gravity = Gravity.CENTER; setTextColor(mainText)
+        contentDescription = when (value) { "☰" -> "المحادثات"; "＋" -> "محادثة جديدة"; else -> "القائمة" }
         background = rounded(panel, 14); setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(6) }
+        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(6) }
     }
-    private fun toolButton(value: String, action: () -> Unit) = Button(this).apply {
-        text = value; textSize = 11f; isAllCaps = false; setOnClickListener { action() }
+    private fun toolParams() = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+        marginStart = dp(3); marginEnd = dp(3)
+    }
+
+    private fun toolButton(value: String, action: () -> Unit) = TextView(this).apply {
+        text = value; textSize = 12f; gravity = Gravity.CENTER; setTextColor(mainText)
+        maxLines = 1; isSingleLine = true
+        background = rounded(panel, 13)
+        setPadding(dp(4), 0, dp(4), 0)
+        setOnClickListener { action() }
+    }
+
+    private fun applyWindowInsets(root: View) {
+        val baseLeft = dp(14)
+        val baseTop = dp(6)
+        val baseRight = dp(14)
+        val baseBottom = dp(8)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars: android.graphics.Insets
+            val imeBottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                bars = insets.getInsets(WindowInsets.Type.systemBars())
+                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                val legacy = insets.systemWindowInsetLeft to insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                val bottom = insets.systemWindowInsetBottom
+                bars = android.graphics.Insets.of(legacy.first, legacy.second, insets.systemWindowInsetRight, bottom)
+                imeBottom = 0
+            }
+            view.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + maxOf(bars.bottom, imeBottom)
+            )
+            insets
+        }
+        root.requestApplyInsets()
     }
 
     private fun addBubble(message: String, user: Boolean) {
@@ -131,9 +186,13 @@ class MainActivity : Activity() {
         val bubble = TextView(this).apply {
             text = message; textSize = 15f; setTextColor(mainText)
             setPadding(dp(14), dp(11), dp(14), dp(11))
+            includeFontPadding = true
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            gravity = if (user) Gravity.END else Gravity.START
+            setTextIsSelectable(true)
             background = rounded(if (user) 0xFF24445B.toInt() else panel, 18)
         }
-        row.addView(bubble, LinearLayout.LayoutParams(0, -2, 0.88f))
+        row.addView(bubble, LinearLayout.LayoutParams(0, -2, if (user) 0.90f else 0.94f))
         chatList.addView(row)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
