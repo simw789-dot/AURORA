@@ -7,13 +7,14 @@ import android.database.sqlite.SQLiteOpenHelper
 
 data class Conversation(val id: Long, val title: String, val updatedAt: String)
 
-class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 2) {
+class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE conversations(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT 'محادثة جديدة', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
         db.execSQL("INSERT INTO conversations(id,title) VALUES(1,'محادثة جديدة')")
         db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER NOT NULL DEFAULT 1, role TEXT NOT NULL, body TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE)")
         db.execSQL("CREATE INDEX idx_messages_conversation ON messages(conversation_id,id)")
         db.execSQL("CREATE TABLE knowledge(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, url TEXT UNIQUE, body TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+        db.execSQL("CREATE TABLE research_queue(query TEXT PRIMARY KEY, queued_at DATETIME DEFAULT CURRENT_TIMESTAMP, attempts INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -22,6 +23,9 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 2) {
             db.execSQL("INSERT OR IGNORE INTO conversations(id,title) VALUES(1,'المحادثات السابقة')")
             db.execSQL("ALTER TABLE messages ADD COLUMN conversation_id INTEGER NOT NULL DEFAULT 1")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id,id)")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS research_queue(query TEXT PRIMARY KEY, queued_at DATETIME DEFAULT CURRENT_TIMESTAMP, attempts INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0)")
         }
     }
 
@@ -106,6 +110,30 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 2) {
             while(c.moveToNext()) rows.add("Source: ${c.getString(0)} (${c.getString(1)})\n${c.getString(2).take(1800)}")
         }
         return rows.joinToString("\n\n")
+    }
+
+    fun queueResearch(query: String) {
+        val clean = query.trim().take(300)
+        if (clean.isNotBlank()) writableDatabase.execSQL(
+            "INSERT OR IGNORE INTO research_queue(query) VALUES(?)", arrayOf(clean)
+        )
+    }
+
+    fun pendingResearch(limit: Int = 3): List<String> {
+        val out = mutableListOf<String>()
+        readableDatabase.rawQuery(
+            "SELECT query FROM research_queue WHERE processed=0 AND attempts<3 ORDER BY queued_at LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c -> while (c.moveToNext()) out.add(c.getString(0)) }
+        return out
+    }
+
+    fun markResearch(query: String, success: Boolean) {
+        if (success) writableDatabase.execSQL(
+            "UPDATE research_queue SET processed=1 WHERE query=?", arrayOf(query)
+        ) else writableDatabase.execSQL(
+            "UPDATE research_queue SET attempts=attempts+1 WHERE query=?", arrayOf(query)
+        )
     }
 
     fun counts(): Pair<Int,Int> {
