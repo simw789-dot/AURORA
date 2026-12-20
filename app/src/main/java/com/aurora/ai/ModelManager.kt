@@ -104,7 +104,20 @@ class ModelManager(private val context: Context) {
         }
     }
 
+    fun isDownloadInProgress(): Boolean {
+        val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_DOWNLOAD, -1L)
+        if (id == -1L) return false
+        manager.query(DownloadManager.Query().setFilterById(id)).use { cursor ->
+            if (!cursor.moveToFirst()) return false
+            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            return status == DownloadManager.STATUS_PENDING ||
+                status == DownloadManager.STATUS_RUNNING ||
+                status == DownloadManager.STATUS_PAUSED
+        }
+    }
+
     fun verifyModelFile(): Boolean {
+        if (isDownloadInProgress()) return false
         val file = modelFile()
         if (!file.isFile || file.length() < 300_000_000L) return false
         return try {
