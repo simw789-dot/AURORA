@@ -260,7 +260,7 @@ class MainActivity : Activity() {
         status.text = "أفحص المعرفة المحلية أولاً..."
         val conversationId = currentConversationId
         executor.execute {
-            fun respond(message: String) = respond(message, conversationId)
+            fun respond(message: String) = reply(message, conversationId)
             val local = store.findKnowledge(value)
             if (needsWebSearch(value)) {
                 if (hasValidatedInternet()) {
@@ -292,7 +292,7 @@ class MainActivity : Activity() {
                 }
                 if (!nativeModelLoaded) throw IllegalStateException("تعذر تحميل النموذج المحلي")
 
-                val history = store.recentMessages(12, currentConversationId)
+                val history = store.recentMessages(12, conversationId)
                     .joinToString("\n") { (role, body) ->
                         (if (role == "user") "المستخدم" else "AURORA") + ": " + body.take(1200)
                     }
