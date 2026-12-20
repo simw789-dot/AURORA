@@ -152,6 +152,21 @@ class MainActivity : Activity() {
         runOnUiThread { addBubble(message, false); status.text = "جاهز • محفوظ محلياً" }
     }
 
+    private fun hasValidatedInternet(): Boolean {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val network = connectivity.activeNetwork ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private fun needsWebSearch(query: String): Boolean {
+        val q = query.lowercase()
+        val explicit = listOf("ابحث", "بحث عن", "ابحث عن", "فتش عن", "search for", "search the web", "look up", "recherche", "chercher")
+        val freshness = listOf("اليوم", "الآن", "حاليا", "حالياً", "آخر الأخبار", "احدث", "أحدث", "آخر تحديث", "latest", "today", "right now", "currently", "current version", "recent", "actualités", "aujourd'hui", "actuellement")
+        return explicit.any { q.contains(it) } || freshness.any { q.contains(it) }
+    }
+
     private fun chat() {
         val value = prompt.text.toString().trim()
         if (value.isEmpty()) return
@@ -161,13 +176,26 @@ class MainActivity : Activity() {
         store.addMessage("user", value, currentConversationId)
         store.updateConversationTitleIfDefault(currentConversationId, value)
         addBubble(value, true)
-        val model = modelManager.modelFile()
-        val response = if (!model.exists() || model.length() < 300_000_000L) {
-            "النموذج المحلي غير منزّل بعد. افتح «النموذج» لتنزيل Qwen3-0.6B.\n\nالبحث والحفظ أدوات منفصلة حالياً؛ لن أدّعي أن النموذج يجيب أو يبحث ذاتياً قبل دمج محرك الاستدلال."
-        } else {
-            "ملف النموذج موجود، لكن محرك الاستدلال المحلي لم يُدمج ويُختبر بعد. لن أرسل رسالتك إلى أي API ولن أعرض إجابة وهمية. استخدم أدوات البحث والذاكرة مؤقتاً."
+        status.text = "أفحص المعرفة المحلية أولاً..."
+        executor.execute {
+            val local = store.findKnowledge(value)
+            if (needsWebSearch(value)) {
+                if (hasValidatedInternet()) {
+                    runSearch(value, userAlreadyAdded = true)
+                } else if (local.isNotBlank()) {
+                    reply("لا يوجد اتصال إنترنت صالح، لذلك لم أبحث في الويب. هذه معلومات عثرت عليها في ذاكرتي المحلية فقط:\n\n$local")
+                } else {
+                    reply("لا يوجد اتصال إنترنت، ولا أملك معلومات محلية محفوظة كافية لهذا السؤال. لن أخمّن أو أدّعي أنني بحثت.")
+                }
+            } else if (local.isNotBlank()) {
+                reply("اعتمدت على المعرفة المحفوظة على هذا الجهاز فقط (من دون بحث ويب):\n\n$local")
+            } else {
+                val model = modelManager.modelFile()
+                val modelNote = if (model.exists() && model.length() >= 300_000_000L)
+                    "ملف Qwen موجود" else "نموذج Qwen لم يُنزّل بعد"
+                reply("لم أجد مادة محلية محفوظة تطابق سؤالك. $modelNote، لكن محرك الاستدلال لم يُدمج بعد، لذلك لا أستطيع توليد إجابة من أوزان النموذج في هذه النسخة. لم أستخدم الإنترنت ولم أخترع إجابة.")
+            }
         }
-        reply(response)
     }
 
     private fun newChat() {
@@ -262,11 +290,13 @@ class MainActivity : Activity() {
             .setPositiveButton("بحث") { _, _ -> runSearch(input.text.toString().trim()) }.show()
     }
 
-    private fun runSearch(query: String) {
+    private fun runSearch(query: String, userAlreadyAdded: Boolean = false) {
         if (query.isBlank()) return
-        store.addMessage("user", "بحث: $query", currentConversationId)
-        store.updateConversationTitleIfDefault(currentConversationId, query)
-        addBubble("أبحث عن: $query", true)
+        if (!userAlreadyAdded) {
+            store.addMessage("user", "بحث: $query", currentConversationId)
+            store.updateConversationTitleIfDefault(currentConversationId, query)
+            addBubble("أبحث عن: $query", true)
+        }
         status.text = "جارٍ البحث..."
         executor.execute {
             try {
