@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var prompt: EditText
     private lateinit var status: TextView
+    private var currentConversationId: Long = 1L
     private val bg = 0xFF101522.toInt()
     private val panel = 0xFF1B2638.toInt()
     private val accent = 0xFF72D7F5.toInt()
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        currentConversationId = store.ensureConversation()
         modelManager = ModelManager(this)
         buildUi()
         renderHistory()
@@ -62,6 +64,7 @@ class MainActivity : Activity() {
         brand.addView(text("✦ AURORA", 22f, accent, true))
         brand.addView(text("مساعدك المحلي • خصوصيتك أولاً", 11f, muted))
         top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(topButton("☰") { showConversationsDialog() })
         top.addView(topButton("＋") { newChat() })
         top.addView(topButton("⋮") { showMenu() })
         root.addView(top)
@@ -137,7 +140,7 @@ class MainActivity : Activity() {
 
     private fun renderHistory() {
         chatList.removeAllViews()
-        val history = store.recentMessages(80)
+        val history = store.recentMessages(80, currentConversationId)
         if (history.isEmpty()) addBubble(
             "مرحباً بك في AURORA.\n\nمشروع مساعد محلي يهدف إلى العمل على جهازك مع ذاكرة خاصة. البحث وحفظ الصفحات متاحان الآن. تشغيل النموذج وتوليد الإجابات محلياً يتطلبان دمج محرك الاستدلال واختباره.",
             false
@@ -145,7 +148,7 @@ class MainActivity : Activity() {
     }
 
     private fun reply(message: String) {
-        store.addMessage("assistant", message)
+        store.addMessage("assistant", message, currentConversationId)
         runOnUiThread { addBubble(message, false); status.text = "جاهز • محفوظ محلياً" }
     }
 
@@ -155,7 +158,9 @@ class MainActivity : Activity() {
         prompt.setText("")
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(prompt.windowToken, 0)
-        store.addMessage("user", value); addBubble(value, true)
+        store.addMessage("user", value, currentConversationId)
+        store.updateConversationTitleIfDefault(currentConversationId, value)
+        addBubble(value, true)
         val model = modelManager.modelFile()
         val response = if (!model.exists() || model.length() < 300_000_000L) {
             "النموذج المحلي غير منزّل بعد. افتح «النموذج» لتنزيل Qwen3-0.6B.\n\nالبحث والحفظ أدوات منفصلة حالياً؛ لن أدّعي أن النموذج يجيب أو يبحث ذاتياً قبل دمج محرك الاستدلال."
@@ -166,17 +171,33 @@ class MainActivity : Activity() {
     }
 
     private fun newChat() {
-        AlertDialog.Builder(this).setTitle("محادثة جديدة")
-            .setMessage("سيبقى السجل السابق محفوظاً محلياً. هل تريد مسح العرض الحالي؟")
-            .setNegativeButton("إلغاء", null)
-            .setPositiveButton("بدء جديد") { _, _ ->
-                chatList.removeAllViews()
-                addBubble("بدأت جلسة جديدة. السجل السابق ما زال محفوظاً.", false)
-            }.show()
+        currentConversationId = store.createConversation()
+        renderHistory()
+        status.text = "محادثة جديدة • محفوظة محلياً"
+        prompt.requestFocus()
+    }
+
+    private fun showConversationsDialog() {
+        val items = store.conversations()
+        if (items.isEmpty()) {
+            newChat()
+            return
+        }
+        val labels = items.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("محادثات AURORA")
+            .setItems(labels) { _, which ->
+                currentConversationId = items[which].id
+                renderHistory()
+                status.text = "تم فتح المحادثة • محفوظة محلياً"
+            }
+            .setNeutralButton("＋ محادثة جديدة") { _, _ -> newChat() }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun showMenu() {
-        val items = arrayOf("حالة النموذج", "إحصاءات الذاكرة", "حفظ صفحة من رابط", "حول AURORA")
+        val items = arrayOf("حالة النموذج", "إحصاءات الذاكرة", "حفظ صفحة من رابط", "حول AURORA", "المحادثات")
         AlertDialog.Builder(this).setTitle("AURORA").setItems(items) { _, which ->
             when (which) {
                 0 -> modelDialog()
@@ -185,6 +206,7 @@ class MainActivity : Activity() {
                 3 -> AlertDialog.Builder(this).setTitle("حول AURORA")
                     .setMessage("AURORA مشروع مساعد محلي. هدفه تشغيل نموذج على الجهاز مع بحث اختياري وذاكرة محلية قابلة للمراجعة. لا يعتمد على مزود نماذج سحابي.")
                     .setPositiveButton("حسناً", null).show()
+                4 -> showConversationsDialog()
             }
         }.show()
     }
@@ -198,7 +220,9 @@ class MainActivity : Activity() {
 
     private fun runSearch(query: String) {
         if (query.isBlank()) return
-        store.addMessage("user", "بحث: $query"); addBubble("أبحث عن: $query", true)
+        store.addMessage("user", "بحث: $query", currentConversationId)
+        store.updateConversationTitleIfDefault(currentConversationId, query)
+        addBubble("أبحث عن: $query", true)
         status.text = "جارٍ البحث..."
         executor.execute {
             try {
