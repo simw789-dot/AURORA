@@ -140,7 +140,7 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 3) {
             }
         }
         return candidates.sortedByDescending { it.score }.take(3).joinToString("\n\n") {
-            "المصدر المحفوظ: ${it.title} (${it.url})\n${it.body.take(1100)}"
+            "المصدر المحفوظ: ${it.title}\n${it.body.take(1100)}"
         }
     }
 
