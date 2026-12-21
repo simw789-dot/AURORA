@@ -320,13 +320,27 @@ class MainActivity : Activity() {
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
             val verified = modelAvailable && (modelVerified || modelManager.verifyModelFile())
             if (!verified) {
+                // The optional local model must never be a prerequisite for the conversation.
                 val local = store.findKnowledge(value)
-                val reason = if (modelManager.isDownloadInProgress()) {
-                    "ما زال تنزيل النموذج جارياً. انتظر اكتماله ثم أعد السؤال."
-                } else {
-                    "النموذج المحلي غير متوفر أو لم يجتز التحقق. افتح قسم «النموذج»."
+                val shouldSearch = online && (needsWebSearch(value) || (local.isBlank() && shouldSearchForNewKnowledge(value)))
+                val webContext = if (shouldSearch) {
+                    runOnUiThread { status.text = "أبحث عن معلومات وأقرأ الصفحات المتاحة..." }
+                    try { searchWeb(value) } catch (e: Exception) {
+                        "تعذر جلب محتوى موثوق: \${e.message ?: "خطأ اتصال"}"
+                    }
+                } else ""
+                val evidence = listOf(local, webContext)
+                    .filter { it.isNotBlank() && !it.startsWith("لم أتمكن") && !it.startsWith("تعذر جلب") }
+                    .joinToString("\n\n")
+                val answer = when {
+                    evidence.isNotBlank() -> summarizeAvailableKnowledge(value, evidence)
+                    shouldSearch -> "لم أتمكن من جلب محتوى موثوق لهذا السؤال الآن. لم أستخدم مصدراً غير متاح، ويمكنك إعادة المحاولة لاحقاً."
+                    modelManager.isDownloadInProgress() ->
+                        "ما زال تنزيل النموذج المحلي جارياً. يمكنني استخدام المعرفة المحفوظة والبحث عند توفر الإنترنت، لكن التوليد الحر يحتاج إلى اكتمال النموذج."
+                    else ->
+                        "لا يتوفر حالياً نموذج توليد محلي، ولم أعثر على معرفة محفوظة كافية للإجابة. يمكنك تنزيل النموذج من قسم «النموذج»؛ ولن يمنع غيابه استخدام الذاكرة أو البحث."
                 }
-                respond(if (local.isNotBlank()) "$reason\n\nالمعرفة المحفوظة:\n${local.take(900)}" else reason)
+                respond(answer)
                 return@execute
             }
             modelVerified = true
@@ -405,6 +419,32 @@ class MainActivity : Activity() {
                     "\nتحقق من مساحة الذاكرة وملف النموذج." + fallback)
             }
         }
+    }
+
+    /**
+     * Conservative extractive fallback used when the optional local model is unavailable.
+     * It ranks available sentences by query-term overlap and never invents missing facts.
+     */
+    private fun summarizeAvailableKnowledge(query: String, evidence: String): String {
+        val terms = Regex("[\\p{L}\\p{N}]{2,}")
+            .findAll(query.lowercase()).map { it.value }.distinct().take(12).toList()
+        val sentences = evidence
+            .replace(Regex("(?m)^عنوان المصدر:\\s*"), "المصدر: ")
+            .split(Regex("(?<=[.!?؟])\\s+|\\n+"))
+            .map { it.trim() }
+            .filter { it.length >= 35 }
+        val ranked = sentences.mapIndexed { index, sentence ->
+            val lower = sentence.lowercase()
+            val score = terms.count { lower.contains(it) }
+            Triple(index, sentence, score)
+        }.filter { it.third > 0 }
+            .sortedWith(compareByDescending<Triple<Int, String, Int>> { it.third }.thenBy { it.first })
+            .take(5)
+            .sortedBy { it.first }
+            .map { it.second }
+        val selected = if (ranked.isNotEmpty()) ranked.joinToString("\n• ", prefix = "• ") else evidence.take(1000)
+        return "اعتمدت على المعرفة المتاحة دون تشغيل نموذج توليد. هذه خلاصة مقتطفة من المعلومات المحفوظة/المصادر التي أمكن الوصول إليها، وقد تكون أقل ترابطاً من إجابة النموذج:\n\n$selected"
+            .take(1800)
     }
 
     private fun cleanModelOutput(raw: String): String {
