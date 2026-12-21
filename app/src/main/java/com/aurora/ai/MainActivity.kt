@@ -376,10 +376,14 @@ class MainActivity : Activity() {
 
     private fun cleanModelOutput(raw: String): String {
         var value = raw
+        // Repair escaped line breaks occasionally emitted by local models.
+        value = value.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
         value = value.replace(Regex("(?is)<think>.*?</think>"), "")
         value = value.replace(Regex("(?is)<think>.*$"), "")
-        value = value.replace(Regex("<\\|[^|>]+\\|>"), "")
-        value = value.replace(Regex("(?m)^\\s*(assistant|final)\\s*:?"), "")
+        value = value.replace(Regex("<\\\\|[^|>]+\\\\|>"), "")
+        value = value.replace(Regex("(?m)^\\\\s*(assistant|final)\\\\s*:?"), "")
+        value = value.replace(Regex("[ \\\\t]+\\\\n"), "\n")
+        value = value.replace(Regex("\\\\n{3,}"), "\n\n")
         return value.trim()
     }
 
@@ -457,11 +461,11 @@ class MainActivity : Activity() {
                     } catch (_: Exception) { }
                     val useful = (if (body.length >= 180) body.take(1800) else snippet).trim()
                     if (useful.length < 50) continue
-                    val entry = "المصدر: $title\\nالرابط: $url\\nالمحتوى: $useful"
+                    val entry = "المصدر: $title\nالمحتوى: $useful"
                     evidence.add(entry)
                     store.savePage(title, url, useful)
                 }
-                if (evidence.isNotEmpty()) return evidence.joinToString("\\n\\n")
+                if (evidence.isNotEmpty()) return evidence.joinToString("\n\n")
                 failures.add("عُثر على روابط، لكن تعذر استخراج محتوى مفيد من صفحاتها.")
             } catch (e: Exception) {
                 failures.add(e.message ?: e.javaClass.simpleName)
