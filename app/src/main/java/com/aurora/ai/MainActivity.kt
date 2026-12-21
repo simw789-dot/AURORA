@@ -291,45 +291,51 @@ class MainActivity : Activity() {
                 return@execute
             }
             val online = hasValidatedInternet()
-
-            // Memory-first policy: retrieve saved knowledge before considering the network.
-            val local = store.findKnowledge(value)
-            val shouldSearch = online && (
-                needsWebSearch(value) ||
-                (local.isBlank() && shouldSearchForNewKnowledge(value))
-            )
-            val webContext = if (shouldSearch) {
-                runOnUiThread { status.text = "لم أجدها في الذاكرة؛ أبحث عن معلومة جديدة..." }
-                try { searchWeb(value) } catch (e: Exception) {
-                    "لم أتمكن من جلب محتوى موثوق: ${e.message ?: "خطأ اتصال"}"
-                }
-            } else ""
-            val searchFailed = shouldSearch && (
-                webContext.startsWith("لم أتمكن من استخراج نتائج البحث") ||
-                webContext.startsWith("لم أتمكن من جلب محتوى") ||
-                webContext.startsWith("لم تظهر نتائج مرتبطة")
-            )
-
             val model = modelManager.modelFile()
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
-            if (!modelAvailable || (!modelVerified && !modelManager.verifyModelFile())) {
-                if (webContext.isNotBlank() && !searchFailed) {
-                    respond("تم العثور على صفحات مرتبطة بسؤالك، لكن النموذج المحلي غير متاح حالياً لتلخيصها. افتح قسم «النموذج» وتأكد من تنزيله والتحقق منه.")
-                } else if (local.isNotBlank()) {
-                    respond("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\n\n$local")
+            val verified = modelAvailable && (modelVerified || modelManager.verifyModelFile())
+            if (!verified) {
+                val local = store.findKnowledge(value)
+                val reason = if (modelManager.isDownloadInProgress()) {
+                    "ما زال تنزيل النموذج جارياً. انتظر اكتماله ثم أعد السؤال."
                 } else {
-                    val reason = if (modelManager.isDownloadInProgress()) {
-                        "ما زال تنزيل Qwen جارياً. انتظر اكتماله ثم أعد السؤال."
-                    } else {
-                        "ملف Qwen غير متوفر أو لم يجتز التحقق من SHA-256. افتح قسم «النموذج» للتحقق أو إعادة التنزيل."
-                    }
-                    val searchNote = if (searchFailed) "\\nتعذر البحث عبر الإنترنت حالياً." else if (!online) "\\nلا يوجد اتصال إنترنت متحقق." else ""
-                    respond(reason + searchNote + "\\nلم أخمّن.")
+                    "النموذج المحلي غير متوفر أو لم يجتز التحقق. افتح قسم «النموذج»."
                 }
+                respond(if (local.isNotBlank()) "$reason\n\nالمعرفة المحفوظة:\n\${local.take(900)}" else reason)
                 return@execute
             }
             modelVerified = true
 
+            // Understand the user's intent before searching; reuse the already-loaded local model.
+            val local = store.findKnowledge(value)
+            val shouldSearch = online && (needsWebSearch(value) || (local.isBlank() && shouldSearchForNewKnowledge(value)))
+            val searchQuery = if (shouldSearch) {
+                runOnUiThread { status.text = "أفهم سؤالك وأحدد ما يجب البحث عنه..." }
+                try {
+                    val plannerPrompt = """
+                        حلّل طلب المستخدم وحدد عبارة بحث دقيقة تجيب عن مقصده.
+                        لا تجب عن السؤال ولا تشرح. أخرج عبارة بحث واحدة فقط، قصيرة ومحددة.
+                        حافظ على أسماء الأشخاص والأماكن والتواريخ والمصطلحات المهمة.
+                        إذا كان السؤال عن آخر الأخبار أو أحدث المعلومات، أضف ما يدل على الحداثة.
+                        طلب المستخدم: \${value.take(500)}
+                        عبارة البحث:
+                    """.trimIndent()
+                    cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, plannerPrompt, 48))
+                        .lineSequence().firstOrNull().orEmpty()
+                        .replace(Regex("^[\\s\\\"'*#:-]+|[\\s\\\"'*#:-]+$"), "")
+                        .take(180).ifBlank { value }
+                } catch (_: Exception) { value }
+            } else value
+            val webContext = if (shouldSearch) {
+                runOnUiThread { status.text = "أبحث في أكثر من محرك وأقارن المصادر..." }
+                try { searchWeb(searchQuery) } catch (e: Exception) {
+                    "لم أتمكن من جلب محتوى موثوق: \${e.message ?: "خطأ اتصال"}"
+                }
+            } else ""
+            val searchFailed = shouldSearch && (
+                webContext.startsWith("لم أتمكن من جلب محتوى") ||
+                webContext.startsWith("لم تظهر نتائج مرتبطة")
+            )
             try {
                 if (!NativeModelRuntime.isLoaded()) {
                     runOnUiThread { status.text = "جارٍ تحميل Qwen لأول مرة... سيبقى جاهزاً للمحادثات التالية" }
@@ -410,68 +416,81 @@ class MainActivity : Activity() {
     /** Searches online with resilient parsing; search results are indexed locally for offline retrieval. */
     private fun searchWeb(query: String): String {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val endpoints = listOf(
-            "https://html.duckduckgo.com/html/?q=$encoded",
-            "https://lite.duckduckgo.com/lite/?q=$encoded"
+        // Independent search engines; collect results from both before opening pages.
+        val engines = listOf(
+            "https://html.duckduckgo.com/html/?q=$encoded" to "duckduckgo",
+            "https://www.google.com/search?q=$encoded&num=8" to "google"
         )
         val failures = mutableListOf<String>()
-        val terms = query.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.length >= 2 }.toSet()
-        for (endpoint in endpoints) {
+        val candidates = linkedMapOf<String, Pair<String, String>>()
+        for ((endpoint, engine) in engines) {
             try {
                 val response = Jsoup.connect(endpoint)
                     .userAgent("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
                     .header("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
                     .timeout(15000).maxBodySize(2 * 1024 * 1024)
                     .followRedirects(true).get()
-                val candidates = linkedMapOf<String, Pair<String, String>>()
-                for (block in response.select(".result, .web-result, .result__body")) {
-                    val link = block.selectFirst("a.result__a, a.result-link, a[href]") ?: continue
+                val blocks = if (engine == "duckduckgo") {
+                    response.select(".result, .web-result, .result__body")
+                } else {
+                    response.select("div.MjjYud, div.g")
+                }
+                for (block in blocks) {
+                    val link = if (engine == "duckduckgo") {
+                        block.selectFirst("a.result__a, a.result-link, a[href]")
+                    } else {
+                        block.selectFirst("a:has(h3)")
+                    } ?: continue
                     val title = link.text().trim()
                     val url = unwrapSearchUrl(link.absUrl("href"))
-                    val snippet = block.selectFirst(".result__snippet, .result-snippet, .snippet")
-                        ?.text().orEmpty().trim()
+                    val snippet = block.selectFirst(
+                        if (engine == "duckduckgo") ".result__snippet, .result-snippet, .snippet"
+                        else ".VwiC3b, .aCOpRe, .ITZIwc"
+                    )?.text().orEmpty().trim()
                     if (title.length < 3 || !url.startsWith("http") ||
-                        url.contains("duckduckgo.com") || url.contains("javascript:")) continue
+                        url.contains("duckduckgo.com") || url.contains("google.com/search") ||
+                        url.contains("javascript:")) continue
                     candidates.putIfAbsent(url, title to snippet)
                 }
-                val ranked = candidates.entries.map { entry ->
-                    val searchable = (entry.value.first + " " + entry.value.second).lowercase()
-                    val score = terms.count { searchable.contains(it) }
-                    Triple(entry.key, entry.value, score)
-                }.filter { it.third > 0 }.sortedByDescending { it.third }.take(4)
-                if (ranked.isEmpty()) {
-                    failures.add("لم تظهر نتائج مرتبطة بوضوح بكلمات السؤال.")
-                    continue
-                }
-
-                val evidence = mutableListOf<String>()
-                for ((url, pair, _) in ranked) {
-                    val (title, snippet) = pair
-                    var body = ""
-                    try {
-                        val page = Jsoup.connect(url)
-                            .userAgent("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
-                            .header("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
-                            .timeout(9000).maxBodySize(1024 * 1024)
-                            .followRedirects(true).get()
-                        page.select("script,style,nav,header,footer,aside,form,noscript").remove()
-                        val article = page.selectFirst("article, main, [role=main], .mw-parser-output, .article-content")
-                        body = (article ?: page.body()).text().trim()
-                    } catch (_: Exception) { }
-                    val useful = (if (body.length >= 180) body.take(1800) else snippet).trim()
-                    if (useful.length < 50) continue
-                    val entry = "المصدر: $title\nالمحتوى: $useful"
-                    evidence.add(entry)
-                    store.savePage(title, url, useful)
-                }
-                if (evidence.isNotEmpty()) return evidence.joinToString("\n\n")
-                failures.add("عُثر على روابط، لكن تعذر استخراج محتوى مفيد من صفحاتها.")
             } catch (e: Exception) {
-                failures.add(e.message ?: e.javaClass.simpleName)
+                failures.add("\${engine}: \${e.message ?: e.javaClass.simpleName}")
             }
         }
-        return "لم أتمكن من جلب محتوى موثوق ومرتبط بالسؤال. " + failures.distinct().joinToString("؛ ")
+        val terms = query.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length >= 2 }.toSet()
+        val ranked = candidates.entries.map { entry ->
+            val searchable = (entry.value.first + " " + entry.value.second).lowercase()
+            Triple(entry.key, entry.value, terms.count { searchable.contains(it) })
+        }.filter { it.third > 0 }.sortedByDescending { it.third }.take(5)
+        if (ranked.isEmpty()) {
+            return "لم تظهر نتائج مرتبطة بوضوح من محركات البحث. " + failures.distinct().joinToString("؛ ")
+        }
+
+        val evidence = mutableListOf<String>()
+        for ((url, pair, _) in ranked) {
+            val (title, snippet) = pair
+            try {
+                val page = Jsoup.connect(url)
+                    .userAgent("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
+                    .header("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
+                    .timeout(9000).maxBodySize(1024 * 1024)
+                    .followRedirects(true).get()
+                page.select("script,style,nav,header,footer,aside,form,noscript,svg").remove()
+                val article = page.selectFirst("article, main, [role=main], .mw-parser-output, .article-content")
+                val body = (article ?: page.body()).text().trim()
+                val useful = (if (body.length >= 180) body.take(1500) else snippet).trim()
+                if (useful.length < 50) continue
+                evidence.add("عنوان المصدر: $title\nمقتطف للتحليل:\n\${useful}")
+                store.savePage(title, url, useful)
+            } catch (_: Exception) {
+                if (snippet.length >= 50) {
+                    evidence.add("عنوان المصدر: $title\nمقتطف نتيجة البحث:\n$snippet")
+                    store.savePage(title, url, snippet)
+                }
+            }
+        }
+        if (evidence.isEmpty()) return "لم أتمكن من جلب محتوى صفحات النتائج."
+        return evidence.joinToString("\n\n---\n\n")
     }
 
     private fun newChat() {
