@@ -270,14 +270,14 @@ class MainActivity : Activity() {
             val webContext = if (online) {
                 try { searchWeb(value) } catch (_: Exception) { "" }
             } else ""
-            val searchFailed = online && webContext.startsWith("لم أتمكن من استخراج نتائج البحث")
+            val searchFailed = online && (webContext.startsWith("لم أتمكن من استخراج نتائج البحث") || webContext.startsWith("لم أتمكن من جلب محتوى"))
             val local = store.findKnowledge(value)
 
             val model = modelManager.modelFile()
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
             if (!modelAvailable || (!modelVerified && !modelManager.verifyModelFile())) {
                 if (webContext.isNotBlank() && !searchFailed) {
-                    respond("وجدت هذه النتائج، لكن النموذج المحلي غير متوفر لصياغة جواب موحّد:\n\n$webContext")
+                    respond("تم العثور على صفحات مرتبطة بسؤالك، لكن النموذج المحلي غير متاح حالياً لتلخيصها. افتح قسم «النموذج» وتأكد من تنزيله والتحقق منه.")
                 } else if (local.isNotBlank()) {
                     respond("لم أتمكن من التحقق من ملف النموذج المحلي. أعرض لك ما وجدته في الذاكرة المحفوظة فقط:\n\n$local")
                 } else {
@@ -325,7 +325,7 @@ class MainActivity : Activity() {
                 val answer = cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, promptContext, 160))
                 respond(if (answer.isBlank()) {
                     if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
-                    else if (webContext.isNotBlank()) "لم ينتج النموذج إجابة مركبة. هذه نتائج البحث المتاحة:\n\n$webContext" else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
+                    else if (webContext.isNotBlank()) "لم أتمكن من صياغة إجابة موثوقة من نتائج البحث. حاول تضييق السؤال." else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
                 } else answer)
             } catch (e: Exception) {
                 val fallback = if (local.isNotBlank()) "\n\nالمعرفة المحلية المتاحة:\n$local" else ""
@@ -637,8 +637,19 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Keep the model resident while the app is merely backgrounded.
+        // Release only at the strongest system memory-pressure level.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+            executor.execute { NativeModelRuntime.releaseForMemoryPressure() }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        // Do not unload llama here: Activity recreation and chat switching
+        // must reuse the process-wide model instance.
         executor.shutdown()
     }
 }
