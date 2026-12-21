@@ -298,28 +298,30 @@ class MainActivity : Activity() {
                     runOnUiThread { status.text = "جارٍ تحميل Qwen لأول مرة... سيبقى جاهزاً للمحادثات التالية" }
                 }
 
-                val history = store.recentMessages(12, conversationId)
+                // Keep prompts comfortably below the 2048-token context on low-memory phones.
+                // Older turns are stored in the database, but only a small relevant tail is sent to llama.
+                val history = store.recentMessages(6, conversationId)
                     .joinToString("\n") { (role, body) ->
-                        (if (role == "user") "المستخدم" else "AURORA") + ": " + body.take(1200)
-                    }
+                        (if (role == "user") "المستخدم" else "AURORA") + ": " + body.take(180)
+                    }.takeLast(650)
                 val promptContext = buildString {
                     if (local.isNotBlank()) {
-                        append("مقتطفات من الذاكرة المحلية المحفوظة (مصادرها مذكورة داخل النص):\n")
-                        append(local.take(2500))
+                        append("ذاكرة محلية ذات صلة:\n")
+                        append(local.take(450))
                         append("\n\n")
                     }
                     if (webContext.isNotBlank() && !searchFailed) {
-                        append("نتائج بحث ويب حديثة؛ استخدمها للإجابة عن السؤال، واذكر المصادر ولا تخترع ما لا تدعمه:\n")
-                        append(webContext.take(3000))
+                        append("معلومات ويب مرتبطة بالسؤال:\n")
+                        append(webContext.take(850))
                         append("\n\n")
                     } else if (!online) {
-                        append("لا يوجد اتصال إنترنت؛ أجب من معرفتك الداخلية والذاكرة المحلية فقط، وصرّح بحدود معرفتك.\n\n")
+                        append("أجب دون إنترنت من معرفتك والذاكرة فقط.\n\n")
                     } else if (searchFailed) {
-                        append("تعذر البحث عبر الإنترنت؛ لا تدّعِ أنك بحثت ولا تخترع مصادر.\n\n")
+                        append("تعذر البحث؛ لا تدّعِ أنك بحثت ولا تخترع مصادر.\n\n")
                     }
-                    append("سياق المحادثة السابقة والحالية:\n")
-                    append(history.takeLast(2500))
-                    append("\n\nأجب عن آخر سؤال مباشرة، ونفّذ المطلوب المحدد دون الخروج عنه. ابدأ بالنتيجة المطلوبة، ثم أضف توضيحاً قصيراً فقط عند الحاجة. إذا طُلب منك إنشاء شيء فأعطِ الشيء نفسه لا وصفاً عاماً له. إذا لم تعرف فقل ذلك بوضوح. لا تعرض التفكير الداخلي أو وسومه مثل <think>.")
+                    append("محادثة مختصرة:\n")
+                    append(history)
+                    append("\n\nأجب عن آخر سؤال مباشرة وباختصار مفيد. نفّذ المطلوب نفسه لا تشرح فقط كيف يُنفذ. إذا لم تعرف فقل ذلك. لا تعرض التفكير أو وسومه.")
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
                 val answer = cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, promptContext, 160))
