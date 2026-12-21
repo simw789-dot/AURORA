@@ -10,7 +10,7 @@ AURORA integrates the upstream [llama.cpp](https://github.com/ggml-org/llama.cpp
 - CPU inference only; no GPU offload is enabled.
 - Native generation runs on AURORA's background executor.
 
-The JNI call now packs recent conversation turns and relevant local-memory excerpts into the prompt. Because this pinned llama.cpp API exposes `llama_process()` without KV-cache retention, generation re-evaluates the bounded full sequence after each token; this is correct but slower than a KV-cache decode path. Streaming token callbacks, cancellation, memory-pressure adaptation, and on-device performance tests remain follow-up work. A successful APK build proves native compilation and packaging, not runtime inference on a physical phone.
+The JNI call now packs recent conversation turns and relevant local-memory excerpts into the prompt. The current compatibility path re-evaluates the bounded full sequence after each token and explicitly clears llama memory before each replay, preventing duplicate KV positions. `llama_sampler_sample()` already accepts the sampled token, so AURORA does not accept it a second time. Streaming token callbacks, cancellation, memory-pressure adaptation, and on-device performance tests remain follow-up work. A successful APK build proves native compilation and packaging, not runtime inference on a physical phone.
 
 
 ## حالة التنفيذ الحالية
