@@ -1,4 +1,5 @@
 name: Build AURORA APK
+# Rebuild after the inference-template and Arabic synthesis fixes.
 
 on:
   workflow_dispatch:
