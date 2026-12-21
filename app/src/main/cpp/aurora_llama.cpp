@@ -124,7 +124,7 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string output;
-    const int32_t limit = std::max(1, std::min(static_cast<int32_t>(max_tokens), 320));
+    const int32_t limit = std::max(1, std::min(static_cast<int32_t>(max_tokens), 512));
     char piece[256];
     for (int32_t i = 0; i < limit; ++i) {
         const llama_token token = llama_sampler_sample(sampler, g_ctx, -1);
@@ -143,6 +143,10 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
     }
     llama_sampler_free(sampler);
     llama_batch_ext_free(batch);
+    if (output.empty()) {
+        LOGE("Generation ended without text; check model prompt/template and sampled EOS.");
+        return env->NewStringUTF("النموذج أنهى التوليد دون إنتاج نص. هذا خلل في التوليد المحلي، وليس في صياغة سؤالك.");
+    }
     return env->NewStringUTF(output.c_str());
 }
 
