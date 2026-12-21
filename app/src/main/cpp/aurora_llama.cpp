@@ -12,7 +12,7 @@
 static std::mutex g_mutex;
 static llama_model * g_model = nullptr;
 static llama_context * g_ctx = nullptr;
-static const llama_vocab * g_vocab = nullptr;
+static const llama_vocab * g_vocab = nullptr;\nstatic std::string g_model_path;
 
 static void release_locked() {
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
