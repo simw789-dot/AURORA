@@ -248,6 +248,31 @@ class MainActivity : Activity() {
         return explicit.any { q.contains(it) } || freshness.any { q.contains(it) }
     }
 
+    /** Skip web search for greetings, social chat and simple arithmetic. */
+    private fun shouldSearchForNewKnowledge(query: String): Boolean {
+        val q = query.trim().lowercase()
+        if (q.length < 5) return false
+        val smallTalk = listOf(
+            "اهلا", "أهلا", "مرحبا", "مرحباً", "السلام عليكم", "وعليكم السلام",
+            "كيف حالك", "كيفك", "شكرا", "شكراً", "صباح الخير", "مساء الخير",
+            "hi", "hello", "hey", "how are you", "thanks", "thank you",
+            "bonjour", "salut", "merci", "ça va"
+        )
+        if (smallTalk.any { q == it || q.startsWith("$it ") }) return false
+        if (Regex("^[\\\\d\\\\s+\\\\-*/().,=]+$").matches(q)) return false
+        val knowledgeIntents = listOf(
+            "ما هو", "ماهي", "ما هي", "من هو", "من هي", "متى", "أين", "اين",
+            "لماذا", "كيف يعمل", "كيف تعمل", "اشرح", "فسر", "معلومات عن",
+            "حدثني عن", "عرف", "عرّف", "قارن", "ما الفرق", "كم عدد",
+            "what is", "who is", "when did", "where is", "why does", "how does",
+            "explain", "tell me about", "information about", "compare",
+            "qu'est-ce", "qui est", "explique", "informations sur", "pourquoi"
+        )
+        return q.contains("?") || q.contains("؟") ||
+            knowledgeIntents.any { q.contains(it) } ||
+            q.split(Regex("\\\\s+")).size >= 4
+    }
+
     private fun chat() {
         val value = prompt.text.toString().trim()
         if (value.isEmpty()) return
@@ -257,7 +282,7 @@ class MainActivity : Activity() {
         store.addMessage("user", value, currentConversationId)
         store.updateConversationTitleIfDefault(currentConversationId, value)
         addBubble(value, true)
-        status.text = "أبحث في الويب وأراجع الذاكرة..."
+        status.text = "أراجع الذاكرة المحلية أولاً..."
         val conversationId = currentConversationId
         executor.execute {
             fun respond(message: String) = reply(message, conversationId)
@@ -266,12 +291,24 @@ class MainActivity : Activity() {
                 return@execute
             }
             val online = hasValidatedInternet()
-            if (online) store.queueResearch(value)
-            val webContext = if (online) {
-                try { searchWeb(value) } catch (_: Exception) { "" }
-            } else ""
-            val searchFailed = online && (webContext.startsWith("لم أتمكن من استخراج نتائج البحث") || webContext.startsWith("لم أتمكن من جلب محتوى"))
+
+            // Memory-first policy: retrieve saved knowledge before considering the network.
             val local = store.findKnowledge(value)
+            val shouldSearch = online && (
+                needsWebSearch(value) ||
+                (local.isBlank() && shouldSearchForNewKnowledge(value))
+            )
+            val webContext = if (shouldSearch) {
+                runOnUiThread { status.text = "لم أجدها في الذاكرة؛ أبحث عن معلومة جديدة..." }
+                try { searchWeb(value) } catch (e: Exception) {
+                    "لم أتمكن من جلب محتوى موثوق: ${e.message ?: "خطأ اتصال"}"
+                }
+            } else ""
+            val searchFailed = shouldSearch && (
+                webContext.startsWith("لم أتمكن من استخراج نتائج البحث") ||
+                webContext.startsWith("لم أتمكن من جلب محتوى") ||
+                webContext.startsWith("لم تظهر نتائج مرتبطة")
+            )
 
             val model = modelManager.modelFile()
             val modelAvailable = model.exists() && model.length() >= 300_000_000L
