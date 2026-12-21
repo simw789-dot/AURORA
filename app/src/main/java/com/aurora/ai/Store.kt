@@ -98,18 +98,49 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 3) {
         )
     }
 
+    /**
+     * Offline retrieval of relevant saved knowledge; this method never accesses the network.
+     */
     fun findKnowledge(query: String): String {
-        val terms = query.split(Regex("\\s+")).filter { it.length > 3 }.take(5)
+        val stop = setOf(
+            "ماذا", "كيف", "متى", "اين", "أين", "لماذا", "هل", "ما", "هو", "هي",
+            "من", "عن", "في", "على", "الى", "إلى", "مع", "هذا", "هذه", "ذلك",
+            "the", "what", "when", "where", "which", "who", "how", "why", "is", "are",
+            "was", "were", "for", "from", "with", "about", "and", "les", "des", "est",
+            "une", "pour", "dans", "avec", "comment", "quoi", "pourquoi"
+        )
+        val terms = Regex("[\\p{L}\\p{N}]{2,}")
+            .findAll(query.lowercase())
+            .map { it.value }
+            .filter { it !in stop }
+            .distinct()
+            .take(10)
+            .toList()
         if (terms.isEmpty()) return ""
-        val where = terms.joinToString(" OR ") { "body LIKE ? OR title LIKE ?" }
-        val args = terms.flatMap { listOf("%$it%","%$it%") }.toTypedArray()
-        val rows = mutableListOf<String>()
+
+        data class Candidate(val title: String, val url: String, val body: String, val score: Int)
+        val candidates = mutableListOf<Candidate>()
         readableDatabase.rawQuery(
-            "SELECT title,url,body FROM knowledge WHERE $where ORDER BY id DESC LIMIT 4", args
+            "SELECT title,url,body FROM knowledge ORDER BY id DESC LIMIT 250", null
         ).use { c ->
-            while(c.moveToNext()) rows.add("Source: ${c.getString(0)} (${c.getString(1)})\n${c.getString(2).take(1800)}")
+            while (c.moveToNext()) {
+                val title = c.getString(0).orEmpty()
+                val url = c.getString(1).orEmpty()
+                val body = c.getString(2).orEmpty()
+                val titleText = title.lowercase()
+                val bodyText = body.lowercase()
+                val titleHits = terms.count { titleText.contains(it) }
+                val bodyHits = terms.count { bodyText.contains(it) }
+                val score = titleHits * 3 + bodyHits
+                val minimum = if (terms.size <= 2) 1 else 2
+                if (score >= minimum && (titleHits + bodyHits).toDouble() / terms.size >= 0.30) {
+                    candidates.add(Candidate(title, url, body, score))
+                }
+            }
         }
-        return rows.joinToString("\n\n")
+        return candidates.sortedByDescending { it.score }.take(3).joinToString("\n\n") {
+            "المصدر المحفوظ: \${it.title} (\${it.url})\n\${it.body.take(1100)}"
+        }
     }
 
     fun queueResearch(query: String) {
