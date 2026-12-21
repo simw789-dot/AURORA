@@ -301,7 +301,7 @@ class MainActivity : Activity() {
                 } else {
                     "النموذج المحلي غير متوفر أو لم يجتز التحقق. افتح قسم «النموذج»."
                 }
-                respond(if (local.isNotBlank()) "$reason\n\nالمعرفة المحفوظة:\n\${local.take(900)}" else reason)
+                respond(if (local.isNotBlank()) "$reason\n\nالمعرفة المحفوظة:\n${local.take(900)}" else reason)
                 return@execute
             }
             modelVerified = true
@@ -317,7 +317,7 @@ class MainActivity : Activity() {
                         لا تجب عن السؤال ولا تشرح. أخرج عبارة بحث واحدة فقط، قصيرة ومحددة.
                         حافظ على أسماء الأشخاص والأماكن والتواريخ والمصطلحات المهمة.
                         إذا كان السؤال عن آخر الأخبار أو أحدث المعلومات، أضف ما يدل على الحداثة.
-                        طلب المستخدم: \${value.take(500)}
+                        طلب المستخدم: ${value.take(500)}
                         عبارة البحث:
                     """.trimIndent()
                     cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, plannerPrompt, 48))
@@ -329,7 +329,7 @@ class MainActivity : Activity() {
             val webContext = if (shouldSearch) {
                 runOnUiThread { status.text = "أبحث في أكثر من محرك وأقارن المصادر..." }
                 try { searchWeb(searchQuery) } catch (e: Exception) {
-                    "لم أتمكن من جلب محتوى موثوق: \${e.message ?: "خطأ اتصال"}"
+                    "لم أتمكن من جلب محتوى موثوق: ${e.message ?: "خطأ اتصال"}"
                 }
             } else ""
             val searchFailed = shouldSearch && (
@@ -453,7 +453,7 @@ class MainActivity : Activity() {
                     candidates.putIfAbsent(url, title to snippet)
                 }
             } catch (e: Exception) {
-                failures.add("\${engine}: \${e.message ?: e.javaClass.simpleName}")
+                failures.add("${engine}: ${e.message ?: e.javaClass.simpleName}")
             }
         }
         val terms = query.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
@@ -480,7 +480,7 @@ class MainActivity : Activity() {
                 val body = (article ?: page.body()).text().trim()
                 val useful = (if (body.length >= 180) body.take(1500) else snippet).trim()
                 if (useful.length < 50) continue
-                evidence.add("عنوان المصدر: $title\nمقتطف للتحليل:\n\${useful}")
+                evidence.add("عنوان المصدر: $title\nمقتطف للتحليل:\n${useful}")
                 store.savePage(title, url, useful)
             } catch (_: Exception) {
                 if (snippet.length >= 50) {
