@@ -376,14 +376,14 @@ class MainActivity : Activity() {
 
     private fun cleanModelOutput(raw: String): String {
         var value = raw
-        // Repair escaped line breaks occasionally emitted by local models.
+        // Convert literal escaped line breaks into real line breaks.
         value = value.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
         value = value.replace(Regex("(?is)<think>.*?</think>"), "")
         value = value.replace(Regex("(?is)<think>.*$"), "")
-        value = value.replace(Regex("<\\\\|[^|>]+\\\\|>"), "")
-        value = value.replace(Regex("(?m)^\\\\s*(assistant|final)\\\\s*:?"), "")
-        value = value.replace(Regex("[ \\\\t]+\\\\n"), "\n")
-        value = value.replace(Regex("\\\\n{3,}"), "\n\n")
+        value = value.replace(Regex("<\\|[^|>]+\\|>"), "")
+        value = value.replace(Regex("(?m)^\\s*(assistant|final)\\s*:?"), "")
+        value = value.replace(Regex("[ \\t]+\\n"), "\n")
+        value = value.replace(Regex("\\n{3,}"), "\n\n")
         return value.trim()
     }
 
