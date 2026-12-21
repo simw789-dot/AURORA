@@ -273,6 +273,26 @@ class MainActivity : Activity() {
             q.split(Regex("\\s+")).size >= 4
     }
 
+    private fun quickReply(query: String): String? {
+        val q = query.trim().lowercase().replace(Regex("[؟?!.,،؛:]+$"), "")
+        return when (q) {
+            "أهلا", "اهلا", "أهلاً", "اهلاً", "مرحبا", "مرحباً", "السلام عليكم",
+            "hi", "hello", "hey", "bonjour", "salut" ->
+                when {
+                    q in listOf("hi", "hello", "hey") -> "Hello! I'm AURORA, your AI assistant. How can I help?"
+                    q in listOf("bonjour", "salut") -> "Bonjour ! Je suis AURORA. Comment puis-je vous aider ?"
+                    else -> "أهلاً بك! أنا AURORA، مساعدك الذكي. كيف أستطيع مساعدتك؟"
+                }
+            "ما اسمك", "ماهو اسمك", "ما هو اسمك", "من أنت", "من انت", "عرف بنفسك",
+            "what is your name", "what's your name", "who are you" ->
+                when {
+                    q.startsWith("what") || q.startsWith("who") -> "I'm AURORA, your AI assistant. I can answer questions using the knowledge available on this device and search the web when needed."
+                    else -> "أنا AURORA، مساعد ذكاء اصطناعي. أساعدك في الإجابة عن الأسئلة والاستفادة من المعرفة المحفوظة والبحث عند الحاجة."
+                }
+            else -> null
+        }
+    }
+
     private fun chat() {
         val value = prompt.text.toString().trim()
         if (value.isEmpty()) return
@@ -282,6 +302,11 @@ class MainActivity : Activity() {
         store.addMessage("user", value, currentConversationId)
         store.updateConversationTitleIfDefault(currentConversationId, value)
         addBubble(value, true)
+        val instant = quickReply(value)
+        if (instant != null) {
+            reply(instant, currentConversationId)
+            return
+        }
         status.text = "أراجع الذاكرة المحلية أولاً..."
         val conversationId = currentConversationId
         executor.execute {
@@ -354,9 +379,10 @@ class MainActivity : Activity() {
                         append("\n\n")
                     }
                     if (webContext.isNotBlank() && !searchFailed) {
-                        append("معلومات ويب مرتبطة بالسؤال:\n")
-                        append(webContext.take(2400))
+                        append("مصادر ومعلومات البحث:\n")
+                        append(webContext.take(1400))
                         append("\n\n")
+                        append("لخّص المعلومات مباشرة بالعربية السليمة. اكتب 3 إلى 5 نقاط قصيرة فقط، ثم خلاصة من جملة واحدة. لا تكرر العناوين ولا تسرد المقتطفات. استخدم جملاً طبيعية بترتيب لغوي صحيح. احذف التفاصيل الثانوية والتكرار. لا تتجاوز 100 كلمة إلا إذا طلب المستخدم التفصيل.\n\n")
                     } else if (!online) {
                         append("أجب دون إنترنت من معرفتك والذاكرة فقط.\n\n")
                     } else if (searchFailed) {
@@ -367,7 +393,8 @@ class MainActivity : Activity() {
                     append("\n\nمهمتك فهم مقصد السؤال أولاً ثم الإجابة عنه تحديداً. حلّل المعلومات المستخرجة من جميع المصادر وقارن بينها، واستخرج النقاط المشتركة والاختلافات، ثم اكتب خلاصة أصلية بأسلوبك. ممنوع نسخ فقرات المواقع أو لصق مقتطفاتها أو سرد نتائج البحث كما هي. لا تذكر إلا ما يساعد في إجابة السؤال، ولا تخترع معلومات غير موجودة. إذا تعارضت المصادر فاذكر ذلك باختصار. نفّذ المطلوب نفسه لا تشرح فقط كيف يُنفذ. أجب بالعربية ما لم يطلب المستخدم لغة أخرى، وباختصار مفيد. لا تعرض التفكير أو وسومه.")
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
-                val answer = cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, promptContext, 512))
+                val outputBudget = if (webContext.isNotBlank() && !searchFailed) 192 else 512
+                val answer = cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, promptContext, outputBudget))
                 respond(if (answer.isBlank()) {
                     if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
                     else if (webContext.isNotBlank()) "لم أتمكن من صياغة إجابة موثوقة من نتائج البحث. حاول تضييق السؤال." else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
