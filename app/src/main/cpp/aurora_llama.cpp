@@ -87,11 +87,37 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
     std::string user(raw);
     env->ReleaseStringUTFChars(input, raw);
 
-    const std::string prompt =
-        "<|im_start|>system\nأنت AURORA، مساعد مفيد ودقيق. أجب بلغة المستخدم. "
-        "استفد من سياق المحادثة والذاكرة المحلية المرفقين في رسالة المستخدم. "
-        "إذا لم تعرف، صرّح بذلك ولا تخترع معلومات. لا تستخدم الإنترنت؛ أنت تعمل محلياً. /no_think<|im_end|>\n"
-        "<|im_start|>user\n" + user + "\n/no_think<|im_end|>\n<|im_start|>assistant\n";
+    const char * system_text =
+        "أنت AURORA، مساعد عربي واضح ودقيق. أجب عن سؤال المستخدم مباشرة وبأسلوب طبيعي وسليم. "
+        "استخدم كلمات بسيطة وجملاً مكتملة وترتيباً لغوياً صحيحاً. لا تكرر السؤال ولا تضف مقدمة طويلة. "
+        "إذا كان السؤال تحية فرد بتحية قصيرة. إذا سئلت عن اسمك فقل إن اسمك AURORA. "
+        "عند وجود معلومات بحث، لخّص أهم الحقائق فقط ولا تنسخ المقتطفات. "
+        "إذا لم تعرف، قل ذلك بوضوح ولا تخترع. لا تستخدم الإنترنت بنفسك.";
+    llama_chat_message messages[] = {
+        {"system", system_text},
+        {"user", user.c_str()}
+    };
+    const char * chat_template = llama_model_chat_template(g_model, nullptr);
+    std::string prompt;
+    if (chat_template) {
+        const int32_t prompt_size = llama_chat_apply_template(
+            chat_template, messages, 2, true, nullptr, 0);
+        if (prompt_size > 0 && prompt_size < 12000) {
+            std::vector<char> formatted(static_cast<size_t>(prompt_size) + 1);
+            const int32_t written = llama_chat_apply_template(
+                chat_template, messages, 2, true, formatted.data(),
+                static_cast<int32_t>(formatted.size()));
+            if (written > 0 && written <= prompt_size) {
+                prompt.assign(formatted.data(), static_cast<size_t>(written));
+            }
+        }
+    }
+    if (prompt.empty()) {
+        prompt =
+            "<|im_start|>system\n" + std::string(system_text) +
+            " /no_think<|im_end|>\n<|im_start|>user\n" + user +
+            "\n/no_think<|im_end|>\n<|im_start|>assistant\n";
+    }
 
     llama_memory_clear(llama_get_memory(g_ctx), true);
     const int32_t needed = -llama_tokenize(g_vocab, prompt.c_str(),
@@ -118,9 +144,9 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
         llama_batch_ext_free(batch);
         return env->NewStringUTF("تعذر تهيئة مولّد الرموز.");
     }
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(20));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.8f, 1));
-    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.9f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.35f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string output;
