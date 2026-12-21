@@ -132,8 +132,9 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "aurora.db", null, 3) {
                 val titleHits = terms.count { titleText.contains(it) }
                 val bodyHits = terms.count { bodyText.contains(it) }
                 val score = titleHits * 3 + bodyHits
-                val minimum = if (terms.size <= 2) 1 else 2
-                if (score >= minimum && (titleHits + bodyHits).toDouble() / terms.size >= 0.30) {
+                val matchedTerms = terms.count { titleText.contains(it) || bodyText.contains(it) }
+                val minimumMatches = if (terms.size <= 2) terms.size else (terms.size * 45 + 99) / 100
+                if (matchedTerms >= minimumMatches && score >= minimumMatches) {
                     candidates.add(Candidate(title, url, body, score))
                 }
             }
