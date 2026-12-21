@@ -12,12 +12,14 @@
 static std::mutex g_mutex;
 static llama_model * g_model = nullptr;
 static llama_context * g_ctx = nullptr;
-static const llama_vocab * g_vocab = nullptr;\nstatic std::string g_model_path;
+static const llama_vocab * g_vocab = nullptr;
+static std::string g_model_path;
 
 static void release_locked() {
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
     if (g_model) { llama_model_free(g_model); g_model = nullptr; }
     g_vocab = nullptr;
+    g_model_path.clear();
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -25,6 +27,11 @@ Java_com_aurora_ai_NativeLlama_loadModel(JNIEnv * env, jobject, jstring path) {
     std::lock_guard<std::mutex> lock(g_mutex);
     const char * model_path = env->GetStringUTFChars(path, nullptr);
     if (!model_path) return JNI_FALSE;
+    const std::string requested_path(model_path);
+    if (g_model && g_ctx && g_vocab && g_model_path == requested_path) {
+        env->ReleaseStringUTFChars(path, model_path);
+        return JNI_TRUE;
+    }
     release_locked();
     llama_backend_init();
 
@@ -52,7 +59,9 @@ Java_com_aurora_ai_NativeLlama_loadModel(JNIEnv * env, jobject, jstring path) {
     }
     llama_set_n_threads(g_ctx, 4, 4);
     g_vocab = llama_model_get_vocab(g_model);
-    return g_vocab ? JNI_TRUE : JNI_FALSE;
+    if (!g_vocab) { release_locked(); return JNI_FALSE; }
+    g_model_path = requested_path;
+    return JNI_TRUE;
 }
 
 static bool process_full_sequence(llama_context * ctx, llama_batch_ext * batch,
