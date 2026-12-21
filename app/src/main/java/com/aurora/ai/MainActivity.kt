@@ -326,7 +326,7 @@ class MainActivity : Activity() {
                 val webContext = if (shouldSearch) {
                     runOnUiThread { status.text = "أبحث عن معلومات وأقرأ الصفحات المتاحة..." }
                     try { searchWeb(value) } catch (e: Exception) {
-                        "تعذر جلب محتوى موثوق: \${e.message ?: "خطأ اتصال"}"
+                        "تعذر جلب محتوى موثوق: ${e.message ?: "خطأ اتصال"}"
                     }
                 } else ""
                 val evidence = listOf(local, webContext)
