@@ -350,12 +350,12 @@ class MainActivity : Activity() {
                 val promptContext = buildString {
                     if (local.isNotBlank()) {
                         append("ذاكرة محلية ذات صلة:\n")
-                        append(local.take(450))
+                        append(local.take(650))
                         append("\n\n")
                     }
                     if (webContext.isNotBlank() && !searchFailed) {
                         append("معلومات ويب مرتبطة بالسؤال:\n")
-                        append(webContext.take(850))
+                        append(webContext.take(2400))
                         append("\n\n")
                     } else if (!online) {
                         append("أجب دون إنترنت من معرفتك والذاكرة فقط.\n\n")
@@ -364,10 +364,10 @@ class MainActivity : Activity() {
                     }
                     append("محادثة مختصرة:\n")
                     append(history)
-                    append("\\n\\nمهمتك فهم مقصد السؤال أولاً ثم الإجابة عنه تحديداً. حلّل المعلومات المستخرجة من جميع المصادر وقارن بينها، واستخرج النقاط المشتركة والاختلافات، ثم اكتب خلاصة أصلية بأسلوبك. ممنوع نسخ فقرات المواقع أو لصق مقتطفاتها أو سرد نتائج البحث كما هي. لا تذكر إلا ما يساعد في إجابة السؤال، ولا تخترع معلومات غير موجودة. إذا تعارضت المصادر فاذكر ذلك باختصار. نفّذ المطلوب نفسه لا تشرح فقط كيف يُنفذ. أجب بالعربية ما لم يطلب المستخدم لغة أخرى، وباختصار مفيد. لا تعرض التفكير أو وسومه.")
+                    append("\n\nمهمتك فهم مقصد السؤال أولاً ثم الإجابة عنه تحديداً. حلّل المعلومات المستخرجة من جميع المصادر وقارن بينها، واستخرج النقاط المشتركة والاختلافات، ثم اكتب خلاصة أصلية بأسلوبك. ممنوع نسخ فقرات المواقع أو لصق مقتطفاتها أو سرد نتائج البحث كما هي. لا تذكر إلا ما يساعد في إجابة السؤال، ولا تخترع معلومات غير موجودة. إذا تعارضت المصادر فاذكر ذلك باختصار. نفّذ المطلوب نفسه لا تشرح فقط كيف يُنفذ. أجب بالعربية ما لم يطلب المستخدم لغة أخرى، وباختصار مفيد. لا تعرض التفكير أو وسومه.")
                 }
                 runOnUiThread { status.text = "Qwen يولّد الإجابة محلياً..." }
-                val answer = cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, promptContext, 160))
+                val answer = cleanModelOutput(NativeModelRuntime.generate(model.absolutePath, promptContext, 512))
                 respond(if (answer.isBlank()) {
                     if (local.isNotBlank()) "لم ينتج النموذج إجابة. هذه المادة المحلية المتاحة:\n\n$local"
                     else if (webContext.isNotBlank()) "لم أتمكن من صياغة إجابة موثوقة من نتائج البحث. حاول تضييق السؤال." else "لم ينتج النموذج إجابة. حاول صياغة السؤال بطريقة أخرى."
