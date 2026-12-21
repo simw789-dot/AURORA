@@ -259,7 +259,7 @@ class MainActivity : Activity() {
             "bonjour", "salut", "merci", "ça va"
         )
         if (smallTalk.any { q == it || q.startsWith("$it ") }) return false
-        if (Regex("^[\\\\d\\\\s+\\\\-*/().,=]+$").matches(q)) return false
+        if (Regex("^[\\d\\s+\\-*/().,=]+$").matches(q)) return false
         val knowledgeIntents = listOf(
             "ما هو", "ماهي", "ما هي", "من هو", "من هي", "متى", "أين", "اين",
             "لماذا", "كيف يعمل", "كيف تعمل", "اشرح", "فسر", "معلومات عن",
@@ -270,7 +270,7 @@ class MainActivity : Activity() {
         )
         return q.contains("?") || q.contains("؟") ||
             knowledgeIntents.any { q.contains(it) } ||
-            q.split(Regex("\\\\s+")).size >= 4
+            q.split(Regex("\\s+")).size >= 4
     }
 
     private fun chat() {
