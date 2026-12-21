@@ -66,6 +66,9 @@ Java_com_aurora_ai_NativeLlama_loadModel(JNIEnv * env, jobject, jstring path) {
 
 static bool process_full_sequence(llama_context * ctx, llama_batch_ext * batch,
                                    const std::vector<llama_token> & tokens) {
+    // This fallback deliberately re-evaluates the complete prefix on each step.
+    // Clear KV/memory first; otherwise positions 0..N would be inserted twice.
+    llama_memory_clear(llama_get_memory(ctx), true);
     llama_batch_ext_clear(batch);
     for (size_t i = 0; i < tokens.size(); ++i) {
         const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
@@ -155,7 +158,6 @@ Java_com_aurora_ai_NativeLlama_generate(JNIEnv * env, jobject, jstring input, ji
     for (int32_t i = 0; i < limit; ++i) {
         const llama_token token = llama_sampler_sample(sampler, g_ctx, -1);
         if (llama_vocab_is_eog(g_vocab, token)) break;
-        llama_sampler_accept(sampler, token);
         const int32_t n = llama_token_to_piece(g_vocab, token, piece, sizeof(piece), 0, false);
         if (n > 0) output.append(piece, static_cast<size_t>(n));
         tokens.push_back(token);
